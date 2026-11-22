@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4322,
+  "source_id": "WebQTest-1577",
+  "split": "test",
+  "ground_truth_answers": "google glass|google drive|nexus 10|google maps|nexus 7|google docs, sheets, and slides|google classroom|nexus q|google earth|apache wave|google buzz|nexus s|chromecast",
+  "predicted_answer": "google app engine|google cloud platform|google storage|google+|google drive|google calendar|google hangouts|google play|google play books|google play music|google play movies|google play store|google",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1964,
+  "raw_edges": 4692,
+  "retrieved_nodes": 80,
+  "retrieved_edges": 111,
+  "id": 4322,
+  "source_split": "test",
+  "query": "Question: who did cliff lee play for last year\nAnswer: ",
+  "ground_truth": "philadelphia phillies",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

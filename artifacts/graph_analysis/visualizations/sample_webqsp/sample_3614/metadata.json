@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3614,
+  "source_id": "WebQTest-689",
+  "split": "test",
+  "ground_truth_answers": "pashto language|luri language|azerbaijani language|arabic language|assyrian neo-aramaic language|mazanderani language|qashqa'i language|kumzari language|gilaki language|balochi language|armenian language|khalaj, turkic language|kurdish languages|talysh language|persian language|khorasani turkish language|afshar language|turkmen language",
+  "predicted_answer": "persian language",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1992,
+  "raw_edges": 3728,
+  "retrieved_nodes": 182,
+  "retrieved_edges": 494,
+  "id": 3614,
+  "source_split": "test",
+  "query": "Question: what was the first language spoken in spain\nAnswer: ",
+  "ground_truth": "spanish language",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

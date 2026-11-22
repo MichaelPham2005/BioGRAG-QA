@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3812,
+  "source_id": "WebQTest-939",
+  "split": "test",
+  "ground_truth_answers": "queen elizabeth the queen mother",
+  "predicted_answer": "princess elizabeth",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1566,
+  "raw_edges": 4621,
+  "retrieved_nodes": 60,
+  "retrieved_edges": 58,
+  "id": 3812,
+  "source_split": "test",
+  "query": "Question: what type of art did pablo picasso paint\nAnswer: ",
+  "ground_truth": "picasso's african period|modern art|picasso's rose period|analytic cubism|synthetic cubism|cubism|picasso's blue period|surrealism",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4050,
+  "source_id": "WebQTest-1239",
+  "split": "test",
+  "ground_truth_answers": "ub iwerks|walt disney",
+  "predicted_answer": "walt disney",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1023,
+  "raw_edges": 3099,
+  "retrieved_nodes": 65,
+  "retrieved_edges": 105,
+  "id": 4050,
+  "source_split": "test",
+  "query": "Question: what is the zip code for concord\nAnswer: ",
+  "ground_truth": "94518|94522|94524|94519|94527|94529|94520|94521",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

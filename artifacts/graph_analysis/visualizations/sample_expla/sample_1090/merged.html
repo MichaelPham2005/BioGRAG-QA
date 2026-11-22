@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>merged</title></head>
+<body>
+<h2>merged</h2>
+<pre id="metadata">{&quot;dataset&quot;: &quot;ExplaGraphs&quot;, &quot;source_index&quot;: 1090, &quot;split&quot;: &quot;test&quot;, &quot;label&quot;: &quot;support&quot;, &quot;full_prediction&quot;: &quot;counter&quot;, &quot;retrieval_prediction&quot;: &quot;counter&quot;, &quot;chat_full_v2_prediction&quot;: &quot;counter&quot;, &quot;full_correct&quot;: false, &quot;retrieval_correct&quot;: false, &quot;chat_full_v2_correct&quot;: false, &quot;outcome_transition&quot;: &quot;both_wrong&quot;, &quot;raw_nodes&quot;: 5, &quot;raw_edges&quot;: 4, &quot;retrieved_nodes&quot;: 11, &quot;retrieved_edges&quot;: 6, &quot;node_compression_ratio&quot;: 2.2, &quot;edge_compression_ratio&quot;: 1.5, &quot;id&quot;: 1090, &quot;query&quot;: &quot;Argument 1: Even in abusive households, biological children should stay with their biological parents.\nArgument 2: Children in the foster care system end up with issues from the lack of stability in their lives.\nQuestion: Do argument 1 and argument 2 support or counter each other? Answer in one word in the form of &#x27;support&#x27; or &#x27;counter&#x27;.\n\nAnswer:&quot;, &quot;source_split&quot;: &quot;test&quot;, &quot;ground_truth&quot;: &quot;support&quot;, &quot;full_config_sha256&quot;: &quot;312485e91ea05cc14241f25d8e54686aaa3d697f7346a03ebbe730721da21565&quot;, &quot;pruned_config_sha256&quot;: &quot;56cd32405a34022653a9b909aa6a8c10ccad7590935b182a5b5fa0b2234bd1bb&quot;}</pre>
+<svg id="graph" width="700" height="500"></svg>
+<script>
+const nodes=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], edges=[[1, 2], [3, 4], [4, 5], [6, 7], [7, 5], [9, 10]];
+const svg=document.getElementById('graph');
+const cx=350, cy=250, rx=280, ry=190;
+const pos={};
+nodes.forEach((n,i)=>{const t=2*Math.PI*i/Math.max(nodes.length,1);pos[n]=[cx+rx*Math.cos(t),cy+ry*Math.sin(t)];});
+edges.forEach(e=>{
+ const [a,b]=e,[x1,y1]=pos[a],[x2,y2]=pos[b];
+ const l=document.createElementNS('http://www.w3.org/2000/svg','line');
+ l.setAttribute('x1',x1);l.setAttribute('y1',y1);l.setAttribute('x2',x2);l.setAttribute('y2',y2);
+ l.setAttribute('stroke','#777');l.setAttribute('stroke-width','1');l.setAttribute('marker-end','url(#arrow)');
+ svg.appendChild(l);
+});
+nodes.forEach(n=>{
+ const [x,y]=pos[n], c=document.createElementNS('http://www.w3.org/2000/svg','circle');
+ c.setAttribute('cx',x);c.setAttribute('cy',y);c.setAttribute('r','8');c.setAttribute('fill','#86b7d8');
+ svg.appendChild(c);
+ const t=document.createElementNS('http://www.w3.org/2000/svg','text');
+ t.setAttribute('x',x+10);t.setAttribute('y',y+3);t.textContent=n;svg.appendChild(t);
+});
+</script></body></html>

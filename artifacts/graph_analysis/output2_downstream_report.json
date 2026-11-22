@@ -1,0 +1,25 @@
+{
+  "output": 2,
+  "name": "Graph data combined with downstream results",
+  "fair_comparison": {
+    "expla_main_comparison": "full graph vs standard retrieval",
+    "chat_full_v2": "reported separately; not used as a same-setting baseline",
+    "webqsp": "retrieval only; no full-versus-pruned claim"
+  },
+  "expla": {
+    "test_sample_count": 554,
+    "source_identity_count": 554,
+    "outcome_transitions": {
+      "both_correct": 490,
+      "both_wrong": 32,
+      "full_correct_retrieval_wrong": 17,
+      "full_wrong_retrieval_correct": 15
+    }
+  },
+  "webqsp": {
+    "test_sample_count": 1628,
+    "source_identity_count": 1628,
+    "exact_match_count": 681,
+    "exact_match_rate": 0.4183046683046683
+  }
+}

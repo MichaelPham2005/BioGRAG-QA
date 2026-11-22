@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4086,
+  "source_id": "WebQTest-1279",
+  "split": "test",
+  "ground_truth_answers": "2014–15 venezuelan protests|2007 rctv protests|2014 caribbean earthquake|2014 festival internacional de cine infantil y juvenil|2002 venezuelan coup d'état attempt|dutch–venezuelan crisis of 1908|venezuelan crisis of 1902–03|battle of santa inés|los maniceros massacre|battle of la victoria|2013 venezuela transaereo 5074 britten-norman islander crash|machurucuto incident|venezuelan war of independence|dutch–venezuela war|g.122dshgz|2014 nacam rally championship|2011 alba games|bombardment of fort san carlos|12th g-15 summit",
+  "predicted_answer": "venezuelan war of independence|venezuelan crisis of 1902–03|venezuelan revolution|venezuelan civil war|venezuelan war of independence|battle of los horcones|battle of la victoria|battle of",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1999,
+  "raw_edges": 4632,
+  "retrieved_nodes": 91,
+  "retrieved_edges": 129,
+  "id": 4086,
+  "source_split": "test",
+  "query": "Question: what guitar does corey taylor play\nAnswer: ",
+  "ground_truth": "bass guitar",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

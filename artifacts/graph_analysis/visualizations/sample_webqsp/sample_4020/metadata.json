@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4020,
+  "source_id": "WebQTest-1200",
+  "split": "test",
+  "ground_truth_answers": "actor|businessperson|entrepreneur|television producer|model|tv personality|socialite|fashion designer",
+  "predicted_answer": "fashion designer|entrepreneur",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1010,
+  "raw_edges": 3567,
+  "retrieved_nodes": 404,
+  "retrieved_edges": 707,
+  "id": 4020,
+  "source_split": "test",
+  "query": "Question: where did the mississippi river end\nAnswer: ",
+  "ground_truth": "gulf of mexico",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

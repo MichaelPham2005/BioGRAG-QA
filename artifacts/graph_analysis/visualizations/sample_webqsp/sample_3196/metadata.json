@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3196,
+  "source_id": "WebQTest-159",
+  "split": "test",
+  "ground_truth_answers": "ventura county|93001",
+  "predicted_answer": "ventura",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 239,
+  "raw_edges": 389,
+  "retrieved_nodes": 82,
+  "retrieved_edges": 98,
+  "id": 3196,
+  "source_split": "test",
+  "query": "Question: what time in hilo hawaii\nAnswer: ",
+  "ground_truth": "hawaii-aleutian time zone",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3706,
+  "source_id": "WebQTest-800",
+  "split": "test",
+  "ground_truth_answers": "georgia|north carolina|kentucky|missouri|virginia|arkansas|alabama|mississippi",
+  "predicted_answer": "alabama|arkansas|georgia|kentucky|mississippi|north carolina|oklahoma|tennessee",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1847,
+  "raw_edges": 6446,
+  "retrieved_nodes": 60,
+  "retrieved_edges": 59,
+  "id": 3706,
+  "source_split": "test",
+  "query": "Question: what war did the us lose the most soldiers\nAnswer: ",
+  "ground_truth": "world war ii",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

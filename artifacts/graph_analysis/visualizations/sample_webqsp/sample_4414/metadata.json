@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4414,
+  "source_id": "WebQTest-1686",
+  "split": "test",
+  "ground_truth_answers": "boston latin school",
+  "predicted_answer": "boston latin school",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1864,
+  "raw_edges": 4297,
+  "retrieved_nodes": 56,
+  "retrieved_edges": 47,
+  "id": 4414,
+  "source_split": "test",
+  "query": "Question: who is the governor of arizona 2009\nAnswer: ",
+  "ground_truth": "janet napolitano|jan brewer",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

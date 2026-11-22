@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4268,
+  "source_id": "WebQTest-1515",
+  "split": "test",
+  "ground_truth_answers": "california state indian museum|california state capitol museum|sacramento zoo|raging waters sacramento|sutter's fort|california automobile museum|california state railroad museum|folsom lake|crocker art museum|b street theatre|sacramento history museum",
+  "predicted_answer": "sacramento history museum|california state railroad museum|california state indian museum|sacramento underground tours|sacramento history museum|sacramento horror film festival|sacramento international gay and lesbian film festival|sacramento",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1482,
+  "raw_edges": 3259,
+  "retrieved_nodes": 52,
+  "retrieved_edges": 53,
+  "id": 4268,
+  "source_split": "test",
+  "query": "Question: who is michael j fox parents\nAnswer: ",
+  "ground_truth": "william fox|phyllis piper",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

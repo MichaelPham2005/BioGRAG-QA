@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3378,
+  "source_id": "WebQTest-392",
+  "split": "test",
+  "ground_truth_answers": "1967 stanley cup finals",
+  "predicted_answer": "1967 stanley cup finals",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 60,
+  "raw_edges": 125,
+  "retrieved_nodes": 128,
+  "retrieved_edges": 229,
+  "id": 3378,
+  "source_split": "test",
+  "query": "Question: what team is hank baskett on 2010\nAnswer: ",
+  "ground_truth": "indianapolis colts|philadelphia eagles|minnesota vikings",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4038,
+  "source_id": "WebQTest-1226",
+  "split": "test",
+  "ground_truth_answers": "scott disick",
+  "predicted_answer": "scott disick",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1466,
+  "raw_edges": 2860,
+  "retrieved_nodes": 128,
+  "retrieved_edges": 112,
+  "id": 4038,
+  "source_split": "test",
+  "query": "Question: what form of government does australia use\nAnswer: ",
+  "ground_truth": "parliamentary system|federal monarchy|constitutional monarchy",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

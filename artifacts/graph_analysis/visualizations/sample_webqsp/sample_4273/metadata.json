@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4273,
+  "source_id": "WebQTest-1522",
+  "split": "test",
+  "ground_truth_answers": "brazilian portuguese|portuguese language|italian language",
+  "predicted_answer": "brazilian portuguese",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1994,
+  "raw_edges": 3596,
+  "retrieved_nodes": 89,
+  "retrieved_edges": 122,
+  "id": 4273,
+  "source_split": "test",
+  "query": "Question: who does kroy biermann play football for\nAnswer: ",
+  "ground_truth": "atlanta falcons",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

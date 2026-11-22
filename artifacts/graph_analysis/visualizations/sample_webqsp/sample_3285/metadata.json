@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3285,
+  "source_id": "WebQTest-264",
+  "split": "test",
+  "ground_truth_answers": "all is forgiven|brand new life|becker|the stand|30 days of night: dust to dust|arsenio|scream queens|anger management|the tom show",
+  "predicted_answer": "the tom show|scream queens",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 836,
+  "raw_edges": 1396,
+  "retrieved_nodes": 73,
+  "retrieved_edges": 112,
+  "id": 3285,
+  "source_split": "test",
+  "query": "Question: what does australia use for currency\nAnswer: ",
+  "ground_truth": "australian dollar",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3398,
+  "source_id": "WebQTest-417",
+  "split": "test",
+  "ground_truth_answers": "renminbi",
+  "predicted_answer": "renminbi",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1979,
+  "raw_edges": 5205,
+  "retrieved_nodes": 163,
+  "retrieved_edges": 286,
+  "id": 3398,
+  "source_split": "test",
+  "query": "Question: who plays kenneth\nAnswer: ",
+  "ground_truth": "jack mcbrayer",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

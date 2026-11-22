@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4214,
+  "source_id": "WebQTest-1446",
+  "split": "test",
+  "ground_truth_answers": "ncis|sam|centennial|reasonable doubts|from the earth to the moon|chicago hope|the dream merchants|flamingo road|eleanor and franklin: the white house years|charlie grace|st. elsewhere|240-robert",
+  "predicted_answer": "two and a half men",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 887,
+  "raw_edges": 2192,
+  "retrieved_nodes": 61,
+  "retrieved_edges": 68,
+  "id": 4214,
+  "source_split": "test",
+  "query": "Question: what year did jimmy the rev sullivan die\nAnswer: ",
+  "ground_truth": "2009-12-28",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

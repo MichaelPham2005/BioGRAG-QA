@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4025,
+  "source_id": "WebQTest-1206",
+  "split": "test",
+  "ground_truth_answers": "mia sara|hynden walch|arleen sorkin",
+  "predicted_answer": "hynden walch",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 912,
+  "raw_edges": 2106,
+  "retrieved_nodes": 118,
+  "retrieved_edges": 225,
+  "id": 4025,
+  "source_split": "test",
+  "query": "Question: what was francis bacon contributions\nAnswer: ",
+  "ground_truth": "author|spy|statesman|philosopher|scientist",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

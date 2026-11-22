@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4390,
+  "source_id": "WebQTest-1661",
+  "split": "test",
+  "ground_truth_answers": "94597|94595|94596|94598",
+  "predicted_answer": "94597|94595",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1728,
+  "raw_edges": 3608,
+  "retrieved_nodes": 79,
+  "retrieved_edges": 115,
+  "id": 4390,
+  "source_split": "test",
+  "query": "Question: who was the voice of darth vader in the original star wars movie\nAnswer: ",
+  "ground_truth": "james earl jones",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

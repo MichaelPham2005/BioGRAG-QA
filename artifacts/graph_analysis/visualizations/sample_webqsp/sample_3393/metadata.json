@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3393,
+  "source_id": "WebQTest-409",
+  "split": "test",
+  "ground_truth_answers": "bud adams|lamar hunt",
+  "predicted_answer": "al davis",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 361,
+  "raw_edges": 699,
+  "retrieved_nodes": 111,
+  "retrieved_edges": 147,
+  "id": 3393,
+  "source_split": "test",
+  "query": "Question: where did giuliana rancic grow up\nAnswer: ",
+  "ground_truth": "naples",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

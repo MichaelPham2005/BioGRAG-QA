@@ -1,0 +1,5 @@
+split,outcome_transition,count
+test,both_correct,490
+test,both_wrong,32
+test,full_correct_retrieval_wrong,17
+test,full_wrong_retrieval_correct,15

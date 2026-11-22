@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4534,
+  "source_id": "WebQTest-1830",
+  "split": "test",
+  "ground_truth_answers": "united church of christ|buddhism|churches of christ|methodism|christianity|jehovah's witnesses|pentecostalism|protestantism|judaism|baptists|catholicism|presbyterianism|lutheranism|episcopal church",
+  "predicted_answer": "protestantism",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1974,
+  "raw_edges": 5955,
+  "retrieved_nodes": 190,
+  "retrieved_edges": 335,
+  "id": 4534,
+  "source_split": "test",
+  "query": "Question: what language do they speak in colombia south america\nAnswer: ",
+  "ground_truth": "cuiba language|tunebo, barro negro language|chipiajes language|tanimuca-retuarã language|tunebo, western language|murui huitoto language|pijao language|kuna, border language|guambiano language|coyaima language|macaguaje language|baudo language|desano language|minica huitoto|muinane language|anserma language|camsá language|carijona language|kogi language|yucuna language|malayo language|inga, jungle language|colombian sign language|tucano language|guahibo language|bora language|macuna language|cocama language|inga language|natagaimas language|tunebo, angosturas language|siriano language|achawa language|sáliba language|arhuaco language|quechua, napo lowland language|cubeo language|romani, vlax language|providencia sign language|barasana language|tomedes language|ticuna language|ocaina language|yukpa language|cabiyarí language|carabayo language|tuyuca language|macaguán language|tunebo, central language|puinave language|totoro language|nukak language|catio language|omejes language|piapoco language|wayuu language|siona language|páez language|islander creole english|emberá, northern language|cagua language|cofán language|curripaco language|ponares language|tama language|uwa language|awa-cuaiquer language|piratapuyo language|hupdë language|barí language|waimajã language|palenquero language|piaroa language|nheengatu language|guanano language|runa language|koreguaje language|playero language|guayabero language|cumeral language|tinigua language|nonuya language|andoque language|spanish language|coxima language|andaqui language",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4346,
+  "source_id": "WebQTest-1611",
+  "split": "test",
+  "ground_truth_answers": "nelson rockefeller",
+  "predicted_answer": "richard nixon",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 923,
+  "raw_edges": 2160,
+  "retrieved_nodes": 84,
+  "retrieved_edges": 103,
+  "id": 4346,
+  "source_split": "test",
+  "query": "Question: what is armenian currency\nAnswer: ",
+  "ground_truth": "armenian dram",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

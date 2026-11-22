@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4138,
+  "source_id": "WebQTest-1340",
+  "split": "test",
+  "ground_truth_answers": "houston rockets",
+  "predicted_answer": "los angeles lakers",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 726,
+  "raw_edges": 1510,
+  "retrieved_nodes": 154,
+  "retrieved_edges": 287,
+  "id": 4138,
+  "source_split": "test",
+  "query": "Question: what is steve nash nationality\nAnswer: ",
+  "ground_truth": "canada|united kingdom",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

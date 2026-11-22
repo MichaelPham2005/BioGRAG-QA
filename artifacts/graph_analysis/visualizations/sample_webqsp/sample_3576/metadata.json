@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3576,
+  "source_id": "WebQTest-645",
+  "split": "test",
+  "ground_truth_answers": "mario wilfredo contreras|william lópez|fausto omar vásquez|francisco menéndez|jose b. gonzalez|camilo minero|santiago \\\"jimmy\\\" mellado|manuel enrique araujo|erwin mcmanus|américo gonzález|rene moran|mauricio alonso rodríguez|saturnino osorio|jose solis|damaris quéles|jorge búcaro|rafael menjívar ochoa|doroteo vasconcelos|selvin gonzález|claudia lars|jaime portillo|joel aguilar|xenia estrada|jorge rivera|miguel cañizalez|josé luis rugamas|ricardo lópez tenorio|raúl cicero|mario montoya|carlos barrios|elena diaz|steve montenegro|elmer acevedo|laura molina|ernesto aparicio|gerardo barrios|pedro josé escalón|isaías choto|rutilio grande|carlos linares|juan rafael bustillo|melvin barrera|enrique álvarez córdova|miguel cruz|roberto carlos martinez|armando chacón|richard oriani|jorge meléndez|francisco gavidia|edwin ramos|josé francisco valiente|josé maría cañas|prudencia ayala|julio adalberto rivera carballo|guillermo garcía|francisca gonzález|alexander méndoza|alfredo ruano|eduardo hernández|josé castellanos contreras|consuelo de saint exupéry|norman quijano|roberto rivas|mauricio alvarenga|patricia chica|emilio guardado|paula heredia|robert renderos|johnny lopez|papa a.p.|josé inocencio alas|takeshi fujiwara|william renderos iraheta|eduardo \\\"volkswagen\\\" hernández|wilfredo iraheta|josé manfredi portillo|jose orlando martinez|tomás medina|víctor ramírez|rubén zamora|gualberto fernández|marlon menjívar|pedro geoffroy rivas|arturo rivera y damas|francisco funes|dj quest|andrés eduardo menéndez|keoki|nicolas f. shi|mauricio alfaro|sarah ramos|g.11b8058v7j|rafael campo|malin arvidsson|diego velázquez|francisco dueñas|arturo armando molina|william armando|pedro chavarria|salvador castaneda castro|alexander campos|victor lopez|milton palacios|ana sol gutierrez|ángel orellana|genaro sermeño|victor manuel ochoa|óscar antonio ulloa|bernard lewinsky|bobby rivas|miguel angel deras|eva dimas|ana maria de martinez|ruben cedillos|félix pineda|juan ramón sánchez",
+  "predicted_answer": "josé napoleón duarte|max gomez|oscar romero|carlos magariños|oscar romero|rafael calderón|oscar romero|antonio salazar|oscar romero|rafael calderón|",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1996,
+  "raw_edges": 3362,
+  "retrieved_nodes": 120,
+  "retrieved_edges": 211,
+  "id": 3576,
+  "source_split": "test",
+  "query": "Question: what type of art did leonardo da vinci make\nAnswer: ",
+  "ground_truth": "painting|sculpture|drawing",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

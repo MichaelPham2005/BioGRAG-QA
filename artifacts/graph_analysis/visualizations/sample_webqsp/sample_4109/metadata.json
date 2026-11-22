@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4109,
+  "source_id": "WebQTest-1308",
+  "split": "test",
+  "ground_truth_answers": "monroe county high school",
+  "predicted_answer": "monroe county high school",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1511,
+  "raw_edges": 4642,
+  "retrieved_nodes": 109,
+  "retrieved_edges": 184,
+  "id": 4109,
+  "source_split": "test",
+  "query": "Question: what college did jrr tolkien go to\nAnswer: ",
+  "ground_truth": "exeter college, oxford|university of oxford",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

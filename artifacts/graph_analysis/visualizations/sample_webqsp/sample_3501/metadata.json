@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3501,
+  "source_id": "WebQTest-550",
+  "split": "test",
+  "ground_truth_answers": "swedish language|french|polish language|portuguese language|dutch language|spanish language|german language|english language|italian language|greek language",
+  "predicted_answer": "english",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 784,
+  "raw_edges": 2194,
+  "retrieved_nodes": 70,
+  "retrieved_edges": 83,
+  "id": 3501,
+  "source_split": "test",
+  "query": "Question: what is ryan seacrest radio show\nAnswer: ",
+  "ground_truth": "american top 40|on air with ryan seacrest",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

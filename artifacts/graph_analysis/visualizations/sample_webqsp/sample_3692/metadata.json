@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3692,
+  "source_id": "WebQTest-782",
+  "split": "test",
+  "ground_truth_answers": "action film|adventure film|fantasy|science fiction",
+  "predicted_answer": "john carter",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1433,
+  "raw_edges": 5343,
+  "retrieved_nodes": 77,
+  "retrieved_edges": 113,
+  "id": 3692,
+  "source_split": "test",
+  "query": "Question: what countries does nafta include\nAnswer: ",
+  "ground_truth": "united states of america|mexico|canada",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

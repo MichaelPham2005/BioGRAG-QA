@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3313,
+  "source_id": "WebQTest-303",
+  "split": "test",
+  "ground_truth_answers": "white|royal blue|blue|silver|navy blue",
+  "predicted_answer": "navy blue|white",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1415,
+  "raw_edges": 3905,
+  "retrieved_nodes": 315,
+  "retrieved_edges": 322,
+  "id": 3313,
+  "source_split": "test",
+  "query": "Question: where did margaret hoover go to college\nAnswer: ",
+  "ground_truth": "bryn mawr college|davidson college",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4361,
+  "source_id": "WebQTest-1626",
+  "split": "test",
+  "ground_truth_answers": "diving suit|triple barrel canon|viola organista|double hull|aerial screw|anemometer|33-barreled organ|armored car|parachute|ornithopter",
+  "predicted_answer": "parachute|flying machine|armored vehicle|helicopter|submarine|aerial screw|claw machine|crane|claw|claw-like device|claw-like structure",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 1937,
+  "raw_edges": 4612,
+  "retrieved_nodes": 54,
+  "retrieved_edges": 53,
+  "id": 4361,
+  "source_split": "test",
+  "query": "Question: who wrote st trinians\nAnswer: ",
+  "ground_truth": "ronald searle",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

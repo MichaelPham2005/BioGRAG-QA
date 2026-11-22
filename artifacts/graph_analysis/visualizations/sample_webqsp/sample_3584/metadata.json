@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3584,
+  "source_id": "WebQTest-654",
+  "split": "test",
+  "ground_truth_answers": "lee mead",
+  "predicted_answer": "lee mead",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 859,
+  "raw_edges": 1648,
+  "retrieved_nodes": 66,
+  "retrieved_edges": 80,
+  "id": 3584,
+  "source_split": "test",
+  "query": "Question: what are egyptian money called\nAnswer: ",
+  "ground_truth": "egyptian pound",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

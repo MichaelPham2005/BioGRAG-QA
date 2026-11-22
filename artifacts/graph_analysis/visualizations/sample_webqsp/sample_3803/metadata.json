@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3803,
+  "source_id": "WebQTest-928",
+  "split": "test",
+  "ground_truth_answers": "richard bremmer|frank dillane|hero fiennes-tiffin|ralph fiennes|christian coulson",
+  "predicted_answer": "richard bremmer",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1125,
+  "raw_edges": 3822,
+  "retrieved_nodes": 102,
+  "retrieved_edges": 235,
+  "id": 3803,
+  "source_split": "test",
+  "query": "Question: what colleges did harper lee attend\nAnswer: ",
+  "ground_truth": "university of alabama|huntingdon college|university of oxford|university of alabama school of law",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

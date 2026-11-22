@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3526,
+  "source_id": "WebQTest-584",
+  "split": "test",
+  "ground_truth_answers": "boston university",
+  "predicted_answer": "boston university",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 1933,
+  "raw_edges": 5849,
+  "retrieved_nodes": 65,
+  "retrieved_edges": 76,
+  "id": 3526,
+  "source_split": "test",
+  "query": "Question: where buddha come from\nAnswer: ",
+  "ground_truth": "kapilavastu",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

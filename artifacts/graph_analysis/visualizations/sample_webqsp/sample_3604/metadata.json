@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 3604,
+  "source_id": "WebQTest-676",
+  "split": "test",
+  "ground_truth_answers": "lee county",
+  "predicted_answer": "lee county",
+  "exact_match": 1,
+  "outcome": "correct",
+  "raw_nodes": 613,
+  "raw_edges": 2119,
+  "retrieved_nodes": 162,
+  "retrieved_edges": 318,
+  "id": 3604,
+  "source_split": "test",
+  "query": "Question: what did the akkadian empire include\nAnswer: ",
+  "ground_truth": "akkad",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}

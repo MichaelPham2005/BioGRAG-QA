@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Graph Artifact Analysis — ExplaGraphs and WebQSP</title>
+<style>
+:root{--ink:#17202a;--muted:#61707c;--line:#dce3e8;--blue:#245b78;--green:#edf7ef;--amber:#fff4df;--red:#fdecea;--wash:#f5f7f9}
+*{box-sizing:border-box} body{margin:0;background:var(--wash);color:var(--ink);font:15px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:auto;background:white;padding:28px 42px 60px;box-shadow:0 2px 18px #0001}
+h1{font-size:30px;margin:0 0 5px} h2{font-size:24px;margin:38px 0 12px;border-bottom:1px solid var(--line);padding-bottom:7px}
+h3{font-size:17px;margin:18px 0 8px} p{margin:7px 0} ul{margin:7px 0 10px 20px} li{margin:5px 0}
+.scope{color:var(--muted)} .meta{color:var(--muted);font-size:13px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0} .toc a{text-decoration:none;color:var(--blue);border:1px solid var(--line);border-radius:14px;padding:5px 10px;background:white}
+.grid{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(300px,.78fr);gap:20px;align-items:start}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{border:1px solid var(--line);border-radius:8px;padding:13px 15px;background:white} .good{background:var(--green);border-left:4px solid #58a66c}
+.risk{background:var(--amber);border-left:4px solid #d49a38} .limit{background:#eef4f8;border-left:4px solid #477da0}
+table{width:100%;border-collapse:collapse;margin:8px 0 12px}th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+th{background:#edf2f5}td.num,th.num{text-align:right} tr:last-child td{border-bottom:0}
+figure{margin:8px 0 14px}figure img{width:100%;display:block;border:1px solid var(--line);border-radius:6px;background:#fff}
+figcaption{color:var(--muted);font-size:12.5px;margin-top:5px}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:12px}.compare figure{margin:0}
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.kpi div{border:1px solid var(--line);border-radius:8px;padding:10px}
+.kpi b{display:block;font-size:20px}.kpi span{color:var(--muted);font-size:12px}
+.foot{border-top:1px solid var(--line);margin-top:34px;padding-top:12px;color:var(--muted);font-size:12.5px}code{background:#edf1f3;padding:1px 4px;border-radius:3px}
+@media(max-width:760px){main{padding:20px 16px}.grid,.grid2,.compare{grid-template-columns:1fr}.kpi{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body><main>
+<h1>Graph Artifact Analysis</h1>
+<p class="scope"><b>Comprehensive report</b> · ExplaGraphs and WebQSP · structural graph analysis followed by downstream outcomes</p>
+<p class="meta">Validation: 13/13 archive SHA-256 and size checks passed. Expla: 2766 structural samples. WebQSP: 4699 retained structural samples.</p>
+<nav class="toc"><a href="#expla">1. ExplaGraphs</a><a href="#expla-graph">Graph analysis</a><a href="#expla-downstream">Downstream analysis</a><a href="#qsp">2. WebQSP</a><a href="#qsp-graph">Graph analysis</a><a href="#qsp-downstream">Downstream analysis</a></nav>
+
+<section id="expla">
+<h2>1. ExplaGraphs</h2>
+<p>ExplaGraphs is a small, semantic graph dataset. Both variants use the same 2766 source identities and the same train/validation/test split.</p>
+
+<h3 id="expla-graph">1.1 Graph: full vs. standard retrieval</h3>
+<p><b>Retrieval setting:</b> ego extraction <code>k=2</code>, ranking <code>topk=20</code>, entity pruning <code>topk_entity=10</code>. Full graph uses no ego ranking/pruning.</p>
+
+<div class="grid">
+<div>
+<table>
+<tr><th>Metric</th><th class="num">Full graph</th><th class="num">Standard retrieval</th><th>Interpretation</th></tr>
+<tr><td>Nodes</td><td class="num">5.17 mean / 5.0 median</td><td class="num">12.28 / 12.0</td><td>Retrieval creates more node slots; it is not a compact reduction.</td></tr>
+<tr><td>Edges</td><td class="num">4.25 mean / 4.0 median</td><td class="num">7.19 / 7.0</td><td>Edge slots expand with ego/merge construction.</td></tr>
+<tr><td>Source node retention</td><td class="num">2766 / 2766 (100%)</td><td class="num">2766 / 2766 (100%)</td><td>No full source node is pruned across all 2766 Expla samples.</td></tr>
+<tr><td>Source edge retention</td><td class="num">2766 / 2766 (100%)</td><td class="num">2766 / 2766 (100%)</td><td>No full edge ID is removed across all 2766 Expla samples; retrieval mainly adds repeated slots/ego mappings.</td></tr>
+<tr><td>Retrieved/raw node ratio</td><td class="num">100.0%</td><td class="num">median 240.0%; P95 262.5%; P99 285.7%</td><td>The slot representation is larger than source nodes in most samples.</td></tr>
+<tr><td>Retrieved/raw edge ratio</td><td class="num">100.0%</td><td class="num">median 175.0%; P95 185.7%; P99 200.0%</td><td>Edge slot expansion is consistent with a median ratio above 1.</td></tr>
+<tr><td>Components</td><td class="num">mean 1.00 / P95 1.0</td><td class="num">mean 5.17 / P95 8.0</td><td>Retrieval fragments the compact tensor topology.</td></tr>
+<tr><td>Largest component</td><td class="num">5.17 mean / 5.0 median</td><td class="num">3.26 / 3.0</td><td>The largest component becomes smaller after retrieval.</td></tr>
+<tr><td>Isolated nodes</td><td class="num">0.00 mean</td><td class="num">1.20 mean / P95 2.0</td><td>Retrieval introduces isolated compact slots.</td></tr>
+<tr><td>Physical duplicate node slots</td><td class="num">0.00 mean</td><td class="num">7.11 mean / P95 13.0</td><td>Repeated source nodes occupy multiple slots.</td></tr>
+<tr><td>Physical duplicate edge slots</td><td class="num">not available</td><td class="num">3.62 mean / P95 7.0</td><td>The full payload does not expose a comparable physical edge-slot metric.</td></tr>
+</table>
+</div>
+<div>
+<figure><img src="visualizations/aggregate/node_distributions.png" alt="Node distributions"><figcaption><b>Aggregate node distribution.</b> Full and retrieved node counts are visibly separated.</figcaption></figure>
+<figure><img src="visualizations/aggregate/edge_distributions.png" alt="Edge distributions"><figcaption><b>Aggregate edge distribution.</b> Retrieval adds slots but not true new source edge identities.</figcaption></figure>
+</div>
+</div>
+
+<div class="grid2">
+<div class="card good"><b>What is good</b><ul><li>Full and retrieved payloads cover the same 2766 identities and split.</li><li><b>All 2766 source nodes and all full edge IDs are retained</b>; standard retrieval does not remove Expla source nodes.</li><li>The retrieval variation preserves most downstream correctness.</li></ul></div>
+<div class="card risk"><b>What is weak</b><ul><li>Mean node/edge slots expand rather than compress.</li><li>The retrieved graph fragments from 1 component to about 5.17 components.</li><li>Duplicate slots make size comparisons sensitive to compact-index semantics.</li></ul></div>
+</div>
+
+<h3>Representative graph comparisons</h3>
+<p>Each card shows the same source sample before and after retrieval. Images are illustrative; conclusions use the aggregate table above.</p>
+
+<div class="grid2">
+<figure><div class="compare">
+<div><img src="visualizations/sample_expla/sample_109/raw.svg" alt="Expla 109 raw"><figcaption>Full graph — sample 109</figcaption></div>
+<div><img src="visualizations/sample_expla/sample_109/merged.svg" alt="Expla 109 merged"><figcaption>Standard retrieval — sample 109</figcaption></div>
+</div><figcaption>Both-correct example: model prediction remains correct under both representations.</figcaption></figure>
+<figure><div class="compare">
+<div><img src="visualizations/sample_expla/sample_808/raw.svg" alt="Expla 808 raw"><figcaption>Full graph — sample 808</figcaption></div>
+<div><img src="visualizations/sample_expla/sample_808/merged.svg" alt="Expla 808 merged"><figcaption>Standard retrieval — sample 808</figcaption></div>
+</div><figcaption>Full-correct/retrieval-wrong example.</figcaption></figure>
+</div>
+
+<h3 id="expla-downstream">1.2 Downstream outcome: full vs. standard retrieval</h3>
+<p><b>Source runs:</b> full graph = <code>expla-graphs-full-graph-chat-qlora-kaggle-2t4-full-v1</code>; standard retrieval = <code>expla-graphs-retrieval-chat-qlora-colab-untruncated-full-v1</code>. Both use the same 554 test identities and 4096/4096 sequence/description limits.</p>
+
+<div class="grid">
+<div>
+<table>
+<tr><th>Run</th><th class="num">Accuracy</th><th class="num">Macro-F1</th><th>Read</th></tr>
+<tr><td>Full graph</td><td class="num">91.5162%</td><td class="num">91.2125%</td><td>Baseline.</td></tr>
+<tr><td>Standard retrieval</td><td class="num">91.1552%</td><td class="num">90.7713%</td><td>−0.361 percentage points; −0.441 macro-F1 points.</td></tr>
+<tr><td>Chat full-v2</td><td class="num">90.0722%</td><td class="num">89.7167%</td><td>Separate setting: 512/256 limits and retrieval data; do not use as a fair full/retrieval baseline.</td></tr>
+</table>
+</div>
+<div>
+<table>
+<tr><th>Outcome transition</th><th class="num">Count</th><th class="num">Share</th></tr>
+<tr><td>Both correct</td><td class="num">490</td><td class="num">88.45%</td></tr>
+<tr><td>Both wrong</td><td class="num">32</td><td class="num">5.78%</td></tr>
+<tr><td>Full correct / retrieval wrong</td><td class="num">17</td><td class="num">3.07%</td></tr>
+<tr><td>Full wrong / retrieval correct</td><td class="num">15</td><td class="num">2.71%</td></tr>
+</table>
+</div>
+</div>
+
+<div class="grid2">
+<div class="card good"><b>Positive</b><p>88.45% remain correct. Retrieval also recovers 15 cases that full graph misses.</p></div>
+<div class="card risk"><b>Risk</b><p>Retrieval loses 17 full-correct cases and changes 32 test predictions in total. The 0.361-point accuracy loss is small but not proof of equivalence.</p></div>
+</div>
+
+<h3>Downstream examples</h3>
+<table>
+<tr><th>Transition</th><th>Example</th><th>Full prediction</th><th>Retrieval prediction</th><th>Ground truth</th></tr>
+<tr><td>Both correct</td><td>109</td><td>support</td><td>support</td><td>support</td></tr>
+<tr><td>Both wrong</td><td>59</td><td>support</td><td>support</td><td>counter</td></tr>
+<tr><td>Full correct / retrieval wrong</td><td>808</td><td>support</td><td>counter</td><td>support</td></tr>
+<tr><td>Full wrong / retrieval correct</td><td>605</td><td>counter</td><td>support</td><td>support</td></tr>
+</table>
+<p class="meta">Predictions are read from <code>predictions.json</code> in the two named run directories and joined on <code>source_index=id</code>. Sample 59 is excluded from the representative graph cards because of the 40-sample set; its outcome remains available in <a href="sample_outcomes.csv">sample_outcomes.csv</a>.</p>
+</section>
+
+<section id="qsp">
+<h2>2. WebQSP</h2>
+<p>WebQSP is large and entity-dense. The available payload provides a prepared graph and compact retrieval output, but no full-graph downstream WebQSP run.</p>
+
+<h3 id="qsp-graph">2.1 Graph: prepared vs. compact retrieval</h3>
+<p><b>Filtering/retrieval setting:</b> source 4700 → 4699 retained samples; <code>drop_all_repeated_endpoint_pairs=true</code>; ego extraction <code>k=2</code>; ranking <code>topk=20</code>; entity pruning <code>topk_entity=10</code>.</p>
+
+<div class="grid">
+<div>
+<table>
+<tr><th>Metric</th><th class="num">Prepared graph</th><th class="num">Compact retrieval</th><th>Interpretation</th></tr>
+<tr><td>Nodes</td><td class="num">1371.18 mean / 1481.0 median</td><td class="num">152.92 / 78.0</td><td>Median graph shrinks strongly; mean is tail-inflated.</td></tr>
+<tr><td>Edges</td><td class="num">3606.06 mean / 3726.0 median</td><td class="num">304.08 / 108.0</td><td>Compact edge slots usually remove many source edges.</td></tr>
+<tr><td>Retrieved/prepared node ratio</td><td class="num">100.0%</td><td class="num">median 6.6%; P95 50.0%; P99 164.3%</td><td>Typical compression is strong, but P99 can exceed the prepared size.</td></tr>
+<tr><td>Retrieved/prepared edge ratio</td><td class="num">100.0%</td><td class="num">median 3.8%; P95 50.8%; P99 193.3%</td><td>Heavy-tail edge expansion appears at P99.</td></tr>
+<tr><td>Components</td><td class="num">not available</td><td class="num">mean 19.99 / P95 20.0</td><td>No prepared full tensor exists for component comparison.</td></tr>
+<tr><td>Largest component</td><td class="num">not available</td><td class="num">median 7.0 / P95 79.0 / P99 336.0</td><td>Compact connectivity varies strongly with graph size.</td></tr>
+<tr><td>Isolated nodes</td><td class="num">not available</td><td class="num">mean 1.63 / P95 7.1</td><td>Reported only for compact representation.</td></tr>
+<tr><td>Physical duplicate node slots</td><td class="num">not available</td><td class="num">mean 97.10 / P95 282.1 / P99 964.5</td><td>Repeated source nodes become dense in high-size tails.</td></tr>
+<tr><td>Physical duplicate edge slots</td><td class="num">not available</td><td class="num">mean 277.15 / P95 876.3 / P99 3649.6</td><td>Edge duplicate slots become a major tail cost.</td></tr>
+</table>
+</div>
+<div>
+<figure><img src="visualizations/aggregate/node_distributions.png" alt="Node distributions"><figcaption><b>Node scale comparison.</b> WebQSP has a much larger prepared scale than ExplaGraphs.</figcaption></figure>
+<figure><img src="visualizations/aggregate/edge_distributions.png" alt="Edge distributions"><figcaption><b>Edge scale comparison.</b> Dense graphs create heavy retrieved-slot tails.</figcaption></figure>
+</div>
+</div>
+
+<div class="grid2">
+<div class="card good"><b>What is good</b><ul><li>Median node and edge ratios indicate strong typical compression.</li><li>The 4699-sample payload provides robust aggregate size evidence.</li><li>Filtering is stable; 1 of 4700 source graphs was excluded.</li></ul></div>
+<div class="card risk"><b>What is weak</b><ul><li>P95/P99 ratios approach or exceed 100%.</li><li>Large component and duplicate-slot tails vary sharply.</li><li>Without a prepared tensor/component file, component and duplicate counts cannot be compared directly to raw topology.</li></ul></div>
+</div>
+
+<h3>Representative graph comparisons</h3>
+<div class="grid2">
+<figure><div class="compare">
+<div><img src="visualizations/sample_webqsp/sample_3228/raw.svg" alt="WebQSP 3228 raw"><figcaption>Prepared graph — sample 3228</figcaption></div>
+<div><img src="visualizations/sample_webqsp/sample_3228/merged.svg" alt="WebQSP 3228 merged"><figcaption>Compact retrieval — sample 3228</figcaption></div>
+</div><figcaption>Exact-match example.</figcaption></figure>
+<figure><div class="compare">
+<div><img src="visualizations/sample_webqsp/sample_3196/raw.svg" alt="WebQSP 3196 raw"><figcaption>Prepared graph — sample 3196</figcaption></div>
+<div><img src="visualizations/sample_webqsp/sample_3196/merged.svg" alt="WebQSP 3196 merged"><figcaption>Compact retrieval — sample 3196</figcaption></div>
+</div><figcaption>Wrong/outcome-negative example.</figcaption></figure>
+</div>
+
+<h3 id="qsp-downstream">2.2 Downstream outcome: compact retrieval</h3>
+<p><b>Source run:</b> <code>webqsp-chat-qlora-kaggle-2t4-full-v1</code>, evaluation directory <code>evaluation-best-8cf05fd411dd</code>. This run contains 1628 test predictions for 1628 exact source test identities. No full-graph WebQSP run is available.</p>
+
+<div class="kpi">
+<div><b>67.199%</b><span>Official hit</span></div>
+<div><b>48.138%</b><span>Official F1</span></div>
+<div><b>45.814%</b><span>Official answer coverage</span></div>
+<div><b>681/1628</b><span>Strict exact-match check (41.83%)</span></div>
+</div>
+
+<table>
+<tr><th>Metric</th><th>Meaning</th><th>Interpretation</th></tr>
+<tr><td>Hit</td><td>A candidate answer entity is hit according to the downstream evaluator.</td><td>Broadest official success indicator.</td></tr>
+<tr><td>F1</td><td>Token-level overlap with ground-truth answers.</td><td>Lower because predicted and ground-truth text can overlap partially.</td></tr>
+<tr><td>Coverage</td><td>Ground-truth answer entities present in the candidate/answer coverage context.</td><td>Shows only 45.814% of answer entities are covered by the official metric.</td></tr>
+<tr><td>Strict exact match</td><td>Prediction after lowercase/whitespace normalization equals at least one pipe-separated answer.</td><td>41.83%; not directly comparable to hit or F1.</td></tr>
+</table>
+
+<div class="grid2">
+<div class="card good"><b>Positive</b><p>Official hit reaches 67.199%, and exact-match and graph metrics cover 1628 test identities.</p></div>
+<div class="card risk"><b>Weak/risky</b><p>F1 48.138% and coverage 45.814% indicate substantial answer loss or mismatched answer text. No full-vs-pruned accuracy transition can be claimed.</p></div>
+</div>
+
+<h3>Downstream examples</h3>
+<table>
+<tr><th>Outcome</th><th>Source ID</th><th>Ground-truth answer</th><th>Prediction</th><th>Strict exact</th></tr>
+<tr><td>correct</td><td>3228</td><td>stanford graduate school of business|purdue university</td><td>purdue university</td><td>Yes</td></tr>
+<tr><td>wrong</td><td>3196</td><td>ventura county|93001</td><td>ventura</td><td>No</td></tr>
+</table>
+<p class="meta">For exact sample questions and labels, use <a href="webqsp_sample_outcomes.csv">webqsp_sample_outcomes.csv</a>. The selected ID is joined to the downstream test prediction by source index.</p>
+</section>
+
+<section>
+<h2>3. Consistent reading rules</h2>
+<div class="grid2">
+<div class="card limit"><b>Graph metric definitions</b><ul><li>Prepared/full: source representation before retrieval.</li><li>Compact/standard retrieval: representation after ego, ranking and pruning.</li><li>Ratio = retrieved slots / prepared or full slots, where a slot can repeat a source identity.</li><li>Median/P95/P99 are used consistently for every size metric.</li></ul></div>
+<div class="card limit"><b>Limitations</b><ul><li>Expla full has components; WebQSP has no full tensor/component payload.</li><li>Missing WebQSP full metrics are shown as “not available,” not treated as zero.</li><li>The 20–40 representative plots explain distributions but do not replace aggregate evidence.</li><li>No hyperparameter grid was recomputed; current config is <code>k=2/topk=20/topk_entity=10</code>.</li></ul></div>
+</div>
+</section>
+
+<section>
+<h2>4. Detailed evidence</h2>
+<ul>
+<li><a href="node_edge_metrics.csv">Node/edge metrics</a></li>
+<li><a href="explagraph_full_vs_pruned.csv">Expla full vs. standard retrieval</a></li>
+<li><a href="webqsp_retrieval_metrics.csv">WebQSP prepared vs. compact retrieval</a></li>
+<li><a href="duplicate_metrics.csv">Duplicate metrics</a></li>
+<li><a href="component_metrics.csv">Component metrics</a></li>
+<li><a href="ego_overlap_metrics.csv">Ego overlap/ranking metrics</a></li>
+<li><a href="sample_outcomes.csv">Expla downstream outcomes</a></li>
+<li><a href="webqsp_sample_outcomes.csv">WebQSP downstream outcomes</a></li>
+<li><a href="cross_dataset_summary.csv">Cross-dataset summary</a></li>
+</ul>
+</section>
+
+<div class="foot"><b>Recommendation:</b> keep <code>k=2/topk=20/topk_entity=10</code> as the only validated baseline. Next, tune on validation by graph-size bucket, ratio tails, duplicate/component structure and answer/entity coverage; do not tune on test accuracy.</div>
+</main></body></html>

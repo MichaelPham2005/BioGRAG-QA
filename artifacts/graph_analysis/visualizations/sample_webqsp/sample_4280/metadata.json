@@ -1,0 +1,19 @@
+{
+  "dataset": "WebQSP",
+  "source_index": 4280,
+  "source_id": "WebQTest-1529",
+  "split": "test",
+  "ground_truth_answers": "meet bill|the scribe|stuck in love|3:10 to yuma|what women want|my one and only|a painted house|gamer|percy jackson: sea of monsters|the three musketeers|percy jackson & the olympians: the lightning thief|fury|the butterfly effect|noah|the only living boy in new york|the patriot|the number 23|the perks of being a wallflower|riding in cars with boys|the flannerys|hoot",
+  "predicted_answer": "the perks of being a wallflower|the butler|the perks of being a wallflower|the giver|the perks of being a wallflower|the giver|the butler|the perks of being a wallflower|the giver|the butler|",
+  "exact_match": 0,
+  "outcome": "wrong",
+  "raw_nodes": 880,
+  "raw_edges": 1970,
+  "retrieved_nodes": 78,
+  "retrieved_edges": 114,
+  "id": 4280,
+  "source_split": "test",
+  "query": "Question: where did emperor constantine die\nAnswer: ",
+  "ground_truth": "nicomedia",
+  "config_sha256": "8f8791ec69e4e0023196e4d6b5ffe6b57e89eeeb818a017560211af55f05f77a"
+}
