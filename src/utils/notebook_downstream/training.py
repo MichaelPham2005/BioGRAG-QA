@@ -1,4 +1,4 @@
-"""GRAG + QLoRA training, with lazy graphs and resumable Drive checkpoints."""
+"""GRAG notebook training, with frozen or LoRA LLM backbones and resumable checkpoints."""
 
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
@@ -88,6 +88,31 @@ def load_qlora(settings, token, *, device_map=None):
         lora_dropout=settings.lora_dropout, target_modules=["q_proj", "v_proj"],
         bias="none", task_type="CAUSAL_LM",
     ))
+    llm.config.use_cache = False
+    return ColabGRAG(llm, tokenizer, settings)
+
+
+def load_frozen(settings, token, *, device_map=None):
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("Enable a GPU runtime before loading the frozen model.")
+    if not settings.model_revision:
+        raise ValueError("Pin the model revision before loading/training.")
+    tokenizer = AutoTokenizer.from_pretrained(
+        settings.model_id, revision=settings.model_revision, token=token, use_fast=False,
+    )
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "left"
+    llm = AutoModelForCausalLM.from_pretrained(
+        settings.model_id, revision=settings.model_revision, token=token,
+        torch_dtype=torch.float16,
+        device_map={"": 0} if device_map is None else device_map,
+        low_cpu_mem_usage=True,
+    )
+    llm.requires_grad_(False)
+    llm.eval()
     llm.config.use_cache = False
     return ColabGRAG(llm, tokenizer, settings)
 
@@ -197,11 +222,17 @@ class ColabGRAG(nn.Module):
         return self.tokenizer.batch_decode(generated, skip_special_tokens=True)
 
     def adapter_state(self):
+        if not hasattr(self.llm, "peft_config"):
+            return {}
         from peft import get_peft_model_state_dict
 
         return get_peft_model_state_dict(self.llm, save_embedding_layers=False)
 
     def load_adapter(self, state):
+        if not state:
+            if hasattr(self.llm, "peft_config"):
+                raise ValueError("Frozen checkpoint cannot be loaded into a LoRA model.")
+            return
         from peft import set_peft_model_state_dict
 
         current = self.adapter_state()
