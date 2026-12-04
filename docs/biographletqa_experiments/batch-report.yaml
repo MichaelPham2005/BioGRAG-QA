@@ -1,0 +1,109 @@
+batch_id: "CPU-SAMPLE-002"
+date: "2026-11-26"
+scope: "Approved whole-group 3000-ID sampling and frozen exact train/validation/test splits"
+status: "completed"
+previous_batch_report: "cpu-pool-batch-report.yaml"
+completed_tasks: ["T010", "T011", "T012"]
+project_task_counts: {completed: 12, partial: 5, blocked: 0, pending: 23, total: 40}
+blocked_tasks: []
+files_changed:
+  T010:
+    - {file: "docs/biographletqa_experiments/grouping_review_decisions.json", change_type: "modified", description: "Record explicit risk-accepted sampling approval; original seven keep/one uncertain decisions unchanged"}
+    - {file: "src/utils/sample_biographletqa.py", change_type: "created", description: "Validate approval, pool partition and whole-group eligibility; report capacities and singleton-based guaranteed-completion bound"}
+  T011:
+    - {file: "src/utils/sample_biographletqa.py", change_type: "created", description: "Seed-42 exact motif quotas and simultaneous whole-group selection/split placement; portable immutable child with parent/review/code hashes"}
+    - {file: "src/utils/preprocess_biographletqa.py", change_type: "modified", description: "Allow explicit candidate-pool or sampled-splits completion statuses while requiring matching manifest/completion and training_ready=false"}
+  T012:
+    - {file: "tests/test_biographletqa_preprocessing.py", change_type: "modified", description: "Six new focused approval/group-allocation/snapshot-status regressions; prior ten tests retained"}
+    - {file: "src/utils/sample_biographletqa.py", change_type: "created", description: "Pre-seal semantic checks; standalone checksum/semantic verifier; reversed-input replay; original/MCQ normalized-fingerprint crossing checks"}
+documentation:
+  - "README.md"
+  - "docs/biographletqa_grag_preprocessing_plan.md"
+  - "docs/biographletqa_experiments/plan.md"
+  - "docs/biographletqa_experiments/mcq_data_verification.md"
+  - "docs/biographletqa_experiments/checkpoints/spec-to-plan.yaml"
+  - "docs/biographletqa_experiments/checkpoints/plan-to-tasks.yaml"
+  - "docs/biographletqa_experiments/checkpoints/tasks-to-impl.yaml"
+upstream_artifacts_consumed:
+  - {artifact: "plan.md", used_for: "REQ-002/003/008/009, plan 2.2, T010-T012, exact quotas and grouped size/coverage controls"}
+  - {artifact: "../biographletqa_grag_preprocessing_plan.md", used_for: "Combined requirements/design/principles; no raw mutation, target-driven selection, graph union or dedup"}
+  - {artifact: "grouping_review_decisions.json", used_for: "Explicit sampling approval, conservative uncertainty and residual semantic-paraphrase risk disclosure"}
+  - {artifact: "../../dataset/biographletqa/processed/mcq-pool-v1-d1b1828c8a22ff75/manifest.json", used_for: "Immutable canonical pool, candidates, grouping, exact preselection token eligibility and source provenance"}
+traceability:
+  - {requirement: "REQ-002", plan_item: "2.2", tasks: ["T010", "T011", "T012"], status: "3000 unchanged schema/join/token-eligible source IDs; exact 13x104+16x103"}
+  - {requirement: "REQ-003", plan_item: "2.2", tasks: ["T010", "T011", "T012"], status: "PASS under explicitly approved normalized-question policy, not global semantic certification"}
+  - {requirement: "REQ-008", plan_item: "2.2", tasks: ["T012"], status: "Independent selected-payload readback, fingerprint and group checks, source-order replay and checksums PASS"}
+  - {requirement: "REQ-009", plan_item: "2.2", tasks: ["T011", "T012"], status: "Seed 42, shared frozen IDs/splits; no label quotas or seed retries; training seed 3 unchanged"}
+allocation:
+  algorithm: "Seeded one-pass sorted-group shuffle; select and place whole eligible groups that fit frozen split/motif cells; weight choices by integer remaining split capacity"
+  completion_proof: "For every motif eligible singleton count >= its entire motif quota; minimum singleton capacity 265 versus maximum quota 104"
+  unsupported_capacity: "Explicit error requiring joint-solver/policy review; not a claim of global infeasibility and no silent singleton fallback"
+  no_replacement: true
+  partial_group_selection: false
+  labels_questions_options_used_by_allocator: false
+  seed: 42
+  seed_search_or_retries: 0
+  remainder_motifs: [19, 15, 11, 23, 22, 7, 6, 13, 12, 16, 10, 25, 20]
+output:
+  directory: "dataset/biographletqa/processed/mcq-3000-v1-c21eb0f069206215"
+  manifest_sha256: "107ed1a8ad82ecbb5b79e15d97e6286dcb5ac80b0056a1d944459656255d4562"
+  status: "sampled_splits_complete"
+  training_ready: false
+  ready_for_feature_extraction: true
+  files: 25
+  payload_files: 23
+  bytes: 32316078
+  selected_records: 3000
+  eligible_unsampled_records: 16958
+  token_excluded_records: 0
+  source_schema_exclusions: 42
+  motif_quota_counts: {104: 13, 103: 16}
+  split_counts: {train: 2400, validation: 300, test: 300}
+  motifs_in_each_split: 29
+  partial_groups: 0
+  cross_split_groups: 0
+  normalized_question_fingerprint_crossings: 0
+  selected_reviewed_pair: {qa_ids: [29774, 48173], split: "train"}
+  other_reviewed_pairs: "Both members unselected, including uncertain pair 53047/54094; no pairs forced into sample"
+  selected_label_counts: {A: 1114, B: 565, C: 930, D: 204, E: 187}
+  split_label_counts:
+    train: {A: 879, B: 457, C: 743, D: 175, E: 146}
+    validation: {A: 127, B: 51, C: 92, D: 9, E: 21}
+    test: {A: 108, B: 57, C: 95, D: 20, E: 20}
+  paired_positions: {min: 295, p50: 576, p95: 1319, p99: 1431, max: 1551}
+  support_status_counts: {unreviewed: 3000}
+independent_graph_overlap_diagnostics:
+  method: "Stable KG IDs; directed labelled fact sets for overlap; full-graph hashes preserve fact multiplicity and isolated nodes, ignore display names/local indices"
+  used_to_change_ids_or_seeds: false
+  train_validation: {shared_entities: 517, shared_directed_facts: 1119, identical_graph_fingerprints: 0}
+  train_test: {shared_entities: 505, shared_directed_facts: 1104, identical_graph_fingerprints: 0}
+  validation_test: {shared_entities: 272, shared_directed_facts: 593, identical_graph_fingerprints: 0}
+test_results:
+  red_phase: "Expected ModuleNotFoundError for the new sampler before implementation"
+  focused_unit_tests:
+    command: "python3 -m unittest discover -s tests -p 'test_biographletqa_preprocessing.py' -v"
+    passed: 16
+    failed: 0
+    skipped: 0
+  full_sampling:
+    command: "python3 -m src.utils.sample_biographletqa --build"
+    result: "PASS"
+    exit_code: 0
+  fresh_readback:
+    command: "python3 -m src.utils.sample_biographletqa --verify dataset/biographletqa/processed/mcq-3000-v1-c21eb0f069206215"
+    result: "PASS"
+  independent_readback:
+    result: "PASS"
+    unchanged_qa_graph_candidate_and_token_rows_each: 3000
+    quota_split_and_group_constraints: "PASS"
+    source_order_replay: "Identical after reverse and separate seed-137 input shuffle; allocation always seed 42"
+    unchanged_parent_checksum_readback: "PASS; all 18 original payloads"
+protocol_violation: false
+errors: []
+warnings:
+  - "Reviewed normalized-question grouping is operationally approved, not certified global semantic-paraphrase separation. Pair 8 remains uncertain."
+  - "Split is QA-group-disjoint under that policy, not KG-entity/fact-disjoint; shared facts are measured above."
+  - "Support remains unreviewed; schema/token eligibility is not biomedical answerability."
+  - "Released label imbalance retained without label quotas; validation has only nine D targets."
+  - "No encoder/model weights, features, cosine selections, selected-view caches, training/GPU validation, Drive writes, commit or push in this batch."
+next_tasks: ["T016", "T017", "T018", "T019", "T020", "T021"]

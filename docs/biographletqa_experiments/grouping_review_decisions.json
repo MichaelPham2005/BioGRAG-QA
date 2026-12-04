@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "review_date": "2026-11-26",
+  "snapshot_id": "mcq-pool-v1-d1b1828c8a22ff75",
+  "source_worksheet": "docs/biographletqa_experiments/duplicate_pair_review.md",
+  "source_worksheet_sha256": "da73246d945e2b837260b6d62b6d1ca575426223c5550f04a3e4f9af1967a0dc",
+  "review_method": "User-selected worksheet checkboxes; no additional reasons supplied",
+  "source_worksheet_cleanup": "Removed after validating this receipt against all eight selections",
+  "status": "approved_for_grouped_sampling_with_disclosed_risk",
+  "final_sampling_unblocked": true,
+  "sampling_approval": {
+    "date": "2026-11-26",
+    "approved": true,
+    "grouping_policy": "reviewed_normalized_questions_conservative_uncertain",
+    "keep_uncertain_together": true,
+    "remaining_paraphrase_risk_accepted": true,
+    "user_confirmation": "Proceed with reviewed normalized-question groups; keep the uncertain pair together conservatively; disclose remaining paraphrase risk"
+  },
+  "semantic_paraphrase_separation_certified": false,
+  "dataset_records_removed": 0,
+  "sealed_snapshot_modified": false,
+  "summary": {
+    "keep_together": 7,
+    "distinct": 0,
+    "uncertain": 1
+  },
+  "decisions": [
+    {
+      "qa_ids": [479, 9966],
+      "group_id": "95f72728e75ad1be22d0adc9d6c89bb2dd46490f5459e1c2c4d0d29c49ef1f12",
+      "decision": "keep_together",
+      "split_constraint": "keep_together",
+      "notes": null
+    },
+    {
+      "qa_ids": [990, 25638],
+      "group_id": "a9a4bfae02a4795d9866ff86b4ac854911f6e6fb540145d009314dff1dcbc004",
+      "decision": "keep_together",
+      "split_constraint": "keep_together",
+      "notes": null
+    },
+    {
+      "qa_ids": [5575, 28548],
+      "group_id": "e4ac9eceefa5a38a5be2d702282468cba1ef4fe0d2560ea4d5e0e49f426fad28",
+      "decision": "keep_together",
+      "split_constraint": "keep_together",
+      "notes": null
+    },
+    {
+      "qa_ids": [7122, 39650],
+      "group_id": "46346f0d2cde2406625f3a775a5ad268aea0d81e1f884b460f3c691c9ec7b649",
+      "decision": "keep_together",
+      "split_constraint": "keep_together",
+      "notes": null
+    },
+    {
+      "qa_ids": [24940, 27083],
+      "group_id": "45cd9de0b3ab380c7039b1744fa0dd5e54d536f95e8d977b016d1cae44397388",
+      "decision": "keep_together",
+      "split_constraint": "keep_together",
+      "notes": null
+    },
+    {
+      "qa_ids": [25833, 45546],
+      "group_id": "12f02a57d33b58b7a4ada7ee42d518d54f7830d0e892b9d4347366d46f0c5ab2",
+      "decision": "keep_together",
+      "split_constraint": "keep_together",
+      "notes": null
+    },
+    {
+      "qa_ids": [29774, 48173],
+      "group_id": "705e9b79213ca2890527e3e4edb23febb0c6709a40ceaf94c52d4b8a196a456f",
+      "decision": "keep_together",
+      "split_constraint": "keep_together",
+      "notes": null
+    },
+    {
+      "qa_ids": [53047, 54094],
+      "group_id": "4fbdb21c0560fdefc66b0b861236b20c5721151c3d46df09d9eb0235f66802e8",
+      "decision": "uncertain",
+      "split_constraint": "keep_together_conservatively_pending_resolution",
+      "notes": null
+    }
+  ],
+  "limitations": [
+    "Only the eight displayed provisional pairs were reviewed; the rest of the pool has no semantic-paraphrase certification.",
+    "The uncertain pair is not reclassified as a confirmed duplicate or as distinct.",
+    "This receipt does not mutate the sealed source pool or certify biomedical support; any sampled dataset is a separate derived snapshot."
+  ]
+}

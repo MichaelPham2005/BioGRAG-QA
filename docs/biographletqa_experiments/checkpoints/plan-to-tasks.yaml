@@ -1,0 +1,80 @@
+metadata:
+  generated: "2026-11-26"
+  source_plan: "docs/biographletqa_experiments/plan.md"
+  target_tasks: "docs/biographletqa_experiments/plan.md"
+  scope: "Mapping coverage only; execution status is in tasks-to-impl.yaml; CPU candidate-pool phase completed"
+summary:
+  total_plan_items: 13
+  covered_plan_items: 13
+  missing_plan_items: 0
+  coverage_percentage: 100.0
+  total_tasks_generated: 40
+  orphan_tasks: 0
+phases:
+  - phase_id: "Setup"
+    items:
+      - item_id: "1.1"
+        description: "Contract, baseline repair classification, metrics and budgets"
+        tasks: ["T001", "T002", "T003"]
+      - item_id: "1.2"
+        description: "Verified raw reuse and motif authority"
+        tasks: ["T004", "T005", "T006"]
+  - phase_id: "Canonical sample"
+    items:
+      - item_id: "2.1"
+        description: "Own-graphlet MCQ schema/joins/support status and conservative paired preselection token eligibility"
+        tasks: ["T007", "T008", "T009"]
+      - item_id: "2.2"
+        description: "Post-filter MCQ capacity, verified grouping, joint balanced sampling and disjoint splits"
+        tasks: ["T010", "T011", "T012"]
+  - phase_id: "Retrieval foundation"
+    items:
+      - item_id: "3.1"
+        description: "Two-hop ego candidates inside each associated graphlet, baseline occurrence maps"
+        tasks: ["T013", "T014", "T015"]
+      - item_id: "3.2"
+        description: "Pinned baseline node/relation/question/candidate features and local resources"
+        tasks: ["T016", "T017", "T018"]
+      - item_id: "3.3"
+        description: "Record-local cosine selections, effective top-k, cached/fresh replay and coverage"
+        tasks: ["T019", "T020", "T021"]
+  - phase_id: "Paired views and storage"
+    items:
+      - item_id: "4.1"
+        description: "Independent BFS/CSV views, paired evidence/context and verified snapshot publication"
+        tasks: ["T022", "T023", "T024"]
+  - phase_id: "Track 1"
+    items:
+      - item_id: "5.1"
+        description: "Llama-3.1 BFS/chat/letter-only integration, LoRA/graph gradients and seed-3 8192-budget baseline"
+        tasks: ["T025", "T026", "T027"]
+  - phase_id: "Track 2"
+    items:
+      - item_id: "6.1"
+        description: "CSV pipeline and paired baseline training"
+        tasks: ["T028", "T029", "T030"]
+  - phase_id: "Track 3"
+    items:
+      - item_id: "7.1"
+        description: "Fixed-baseline-retrieval downstream feature-encoder swap"
+        tasks: ["T031", "T032", "T033"]
+      - item_id: "7.2"
+        description: "Separate retrieval-encoder swap inside each input graphlet"
+        tasks: ["T034", "T035", "T036"]
+  - phase_id: "Research comparison"
+    items:
+      - item_id: "8.1"
+        description: "Exact option/invalid-output evaluation, support review, blinded audit, uncertainty and replay"
+        tasks: ["T037", "T038", "T039", "T040"]
+missing_plan_items: []
+orphan_tasks: []
+validation:
+  passed: true
+  basis: "Each of thirteen revised document plan items has unique task coverage; no implementation PASS implied"
+  errors: []
+  warnings:
+    - "CPU pool and grouped 3000 sampling/exact splits completed; features and cosine selections are not run"
+    - "Exhaustive paired top-2 preselection occurrence/token checks pass; actual frozen selected-view/tensor checks remain pending"
+    - "Training configuration register includes proposed dual-T4 memory/accumulation settings, not measured GPU fit or implemented DDP/QLoRA"
+    - "Cloud publication/read-back, model runs and evaluation gates remain pending"
+    - "Graph dedup/merge unchanged; reviewed normalized-question constraints are operationally approved with residual paraphrase risk, not global semantic certification"

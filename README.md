@@ -25,6 +25,62 @@ python train.py --dataset expla_graphs --model_name graph_llm
 python train.py --dataset expla_graphs --model_name graph_llm --llm_frozen False
 ```
 
+### BioGraphletQA-derived MCQ candidate-pool preprocessing (CPU)
+
+Use an isolated Python environment, separate from the legacy training dependencies:
+
+```bash
+python -m pip install -r requirements-preprocessing.txt
+hf auth login
+python -m src.utils.preprocess_biographletqa --build
+```
+
+Official Llama-3.1 tokenizer access must be approved for your Hugging Face account.
+The build reuses the three checksum-pinned raw releases in `dataset/biographletqa/raw/`
+and the pinned official motif catalogue at
+`BioGraphletQA/1-kg_processing/graphlet_extraction/graphlets.json`
+(or `--motif-catalogue PATH`). It downloads no LLM weights and imports no Torch.
+Existing output snapshots are never overwritten.
+
+The output contains canonical MCQs/own-graphlets, local ego membership, provisional
+duplicate groups, a lexical review queue, paired BFS/CSV token preflight, tokenizer
+assets and checksums. **It is not training-ready:** grouped 3,000-ID sampling/splits
+are a separate command below; embeddings, retrieval selections and training remain separate.
+There is no Drive upload in this command.
+
+After replacing `SNAPSHOT_ID` with the printed directory name, verify every file:
+
+```bash
+python -m src.utils.preprocess_biographletqa --verify dataset/biographletqa/processed/SNAPSHOT_ID
+python -m unittest discover -s tests -p 'test_biographletqa_preprocessing.py'
+```
+
+#### Approved whole-group sampling and splits
+
+The [review receipt](docs/biographletqa_experiments/grouping_review_decisions.json)
+now permits sampling under the reviewed normalized-question policy, conservatively
+keeping the uncertain pair together and accepting residual paraphrase risk.
+This does not certify semantic separation or graph-answer support.
+
+```bash
+python -m src.utils.sample_biographletqa --build \
+  --pool dataset/biographletqa/processed/mcq-pool-v1-d1b1828c8a22ff75
+python -m src.utils.sample_biographletqa --verify \
+  dataset/biographletqa/processed/mcq-3000-v1-c21eb0f069206215
+```
+
+The existing verified sample has 3,000 unchanged MCQs, exact 13x104+16x103 motif
+quotas, and seed-42 **2,400/300/300** train/validation/test splits. A repeated build
+refuses to overwrite it. Split `id` values are original QA IDs, not row numbers.
+The portable bundle includes tokenizer assets, QA/graphs, local ego memberships,
+review/group constraints, token eligibility, quotas, lineage receipts and checksums.
+It is **ready for feature extraction, not training**; no embeddings, ranked selections
+or final selected-view caches have been generated. No GPU or new downloads are needed
+for this sampling command, and the original pool remains unchanged.
+
+See the [task checklist and execution record](docs/biographletqa_experiments/plan.md)
+and [training configuration register](docs/biographletqa_experiments/training_configuration.md).
+
 
 ## Citation
 ```

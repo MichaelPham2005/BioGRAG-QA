@@ -1,0 +1,52 @@
+metadata:
+  generated: "2026-11-26"
+  source_spec: "Review prompt plus 2026-11-26 user choices: derived existing-record MCQ, letter-only output, Llama-3.1-8B-Instruct and operational cap 8192"
+  target_plan: "docs/biographletqa_experiments/plan.md"
+  scope: "Requirements-to-plan mapping only; CPU candidate-pool execution is recorded separately in tasks-to-impl.yaml"
+summary:
+  total_requirements: 10
+  covered_requirements: 10
+  missing_requirements: 0
+  coverage_percentage: 100.0
+requirements:
+  - req_id: "REQ-001"
+    req_description: "Shared record-local canonical foundation and correct encoder-cache roles"
+    plan_items: ["1.1", "1.2", "2.1", "3.1", "3.2", "3.3", "7.1", "7.2"]
+  - req_id: "REQ-002"
+    req_description: "3000 schema/join/token-eligible MCQ IDs balanced across all 29 motifs"
+    plan_items: ["1.2", "2.1", "2.2"]
+  - req_id: "REQ-003"
+    req_description: "Seed-42 grouped disjoint splits with size bands and all-motif coverage"
+    plan_items: ["2.1", "2.2"]
+  - req_id: "REQ-004"
+    req_description: "Local preprocessing and verified immutable Drive storage"
+    plan_items: ["3.2", "4.1"]
+  - req_id: "REQ-005"
+    req_description: "Independent BFS baseline with internal graphlet retrieval"
+    plan_items: ["3.3", "4.1", "5.1"]
+  - req_id: "REQ-006"
+    req_description: "Independent CSV baseline differing only in hard serialization"
+    plan_items: ["3.3", "4.1", "6.1"]
+  - req_id: "REQ-007"
+    req_description: "Separate fixed-retrieval feature swap and record-local retrieval-encoder swap"
+    plan_items: ["7.1", "7.2"]
+  - req_id: "REQ-008"
+    req_description: "Measurable graphlet-local, multiplicity, cache, paired-view and execution gates"
+    plan_items: ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "3.3", "4.1", "5.1", "6.1", "7.1", "7.2", "8.1"]
+  - req_id: "REQ-009"
+    req_description: "Matched seed-3 Llama-3.1 LoRA training, 8192-token budget/features and independent checkpoints"
+    plan_items: ["1.1", "2.2", "3.2", "3.3", "4.1", "5.1", "6.1", "7.1", "7.2", "8.1"]
+  - req_id: "REQ-010"
+    req_description: "Exact option accuracy, invalid-output accounting and calibrated evidence-bounded support review with blinded test audit"
+    plan_items: ["1.1", "2.1", "3.1", "3.3", "5.1", "6.1", "7.1", "7.2", "8.1"]
+missing_requirements: []
+orphan_plan_items: []
+validation:
+  passed: true
+  basis: "All ten requirements mapped to thirteen revised document plan items; no runtime PASS implied"
+  errors: []
+  warnings:
+    - "Reviewed normalized-question/risk policy explicitly approved; joint 3000 sampling and exact 2400/300/300 splits pass; global semantic separation remains uncertified"
+    - "Approved incoming two-hop/top-2 disjoint CPU pool passes exhaustive paired preselection token and text-occurrence checks"
+    - "Encoder revisions, training masks, actual selected-view/tensor/LoRA gates and dual-T4 GPU fit remain pending; configuration register separates proposals from measurements"
+    - "Judge calibration, blinded test audit and Drive read-back/restore remain pending"

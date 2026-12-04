@@ -12,6 +12,8 @@ dataset/webqsp/q_embs.pt
 dataset/webqsp/sims_*/
 dataset/webqsp/cached_graphs/
 dataset/webqsp/cached_desc/
+dataset/biographletqa/raw/
+dataset/biographletqa/processed/
 output/
 wandb/
 .DS_Store

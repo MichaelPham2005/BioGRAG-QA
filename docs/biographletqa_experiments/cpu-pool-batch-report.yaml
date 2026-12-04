@@ -1,0 +1,125 @@
+batch_id: "CPU-POOL-001"
+record_type: "Historical initial pool batch; later CPU-SAMPLE-002 is in batch-report.yaml"
+date: "2026-11-26"
+scope: "Implement/run all-valid-MCQ CPU candidate-pool preprocessing; final sampling/splits explicitly gated"
+status: "completed"
+completed_tasks: ["T002", "T004", "T005", "T006", "T007", "T008", "T009", "T013", "T015"]
+partial_tasks:
+  - {task_id: "T001", remaining: "Training/review protocol settings"}
+  - {task_id: "T014", remaining: "Actual selected merge/tensor maps"}
+  - {task_id: "T022", remaining: "Independent selected-view commands/caches"}
+  - {task_id: "T023", remaining: "Frozen selected tensor/view/feature recheck"}
+  - {task_id: "T024", remaining: "User-managed Drive upload and remote read-back/restore"}
+blocked_tasks:
+  - {task_id: "T010", reason: "Provisional grouping requires review", required_task_ids: []}
+  - {task_id: "T011", reason: "User deferred final sampling/splits until review", required_task_ids: ["T010"]}
+  - {task_id: "T012", reason: "No final sampled IDs/splits yet", required_task_ids: ["T010", "T011"]}
+files_changed:
+  T002:
+    - {file: "docs/biographletqa_grag_preprocessing_plan.md", change_type: "modified", description: "Preserve repair-vs-enhancement boundaries and update authorized phase"}
+  T004:
+    - {file: "src/utils/preprocess_biographletqa.py", change_type: "created", description: "Pinned raw checksums, streaming accounting, snapshot sealing/read-back CLI"}
+  T005:
+    - {file: "src/utils/biographletqa.py", change_type: "created", description: "Official motif-shape validation without fact rewriting"}
+  T006:
+    - {file: "tests/test_biographletqa_preprocessing.py", change_type: "created", description: "Focused schema/integrity/streaming/evidence/grouping tests"}
+  T007:
+    - {file: "src/utils/biographletqa.py", change_type: "created", description: "Canonical MCQ/own-graphlet adapter with identity/provenance"}
+  T008:
+    - {file: "src/utils/preprocess_biographletqa.py", change_type: "created", description: "Full paired exact-tokenizer eligibility before sampling"}
+    - {file: "requirements-preprocessing.txt", change_type: "created", description: "Isolated CPU tokenizer/streaming dependencies"}
+  T009:
+    - {file: "tests/test_biographletqa_preprocessing.py", change_type: "created", description: "Lossless identity/parallel/cycle/reciprocal and snapshot tamper fixtures"}
+  T013:
+    - {file: "src/utils/biographletqa.py", change_type: "created", description: "One incoming two-hop induced ego per local node"}
+  T015:
+    - {file: "docs/biographletqa_experiments/plan.md", change_type: "modified", description: "Actual candidate counts, full preselection merge ranges and task status"}
+documentation:
+  - "README.md"
+  - "docs/biographletqa_grag_preprocessing_plan.md"
+  - "docs/biographletqa_experiments/plan.md"
+  - "docs/biographletqa_experiments/mcq_data_verification.md"
+  - "docs/biographletqa_experiments/training_configuration.md"
+  - "docs/biographletqa_experiments/checkpoints/spec-to-plan.yaml"
+  - "docs/biographletqa_experiments/checkpoints/plan-to-tasks.yaml"
+  - "docs/biographletqa_experiments/checkpoints/tasks-to-impl.yaml"
+upstream_artifacts_consumed:
+  cpu_pool_batch:
+    - {artifact: "docs/biographletqa_experiments/plan.md", used_for: "REQ-001..010, 40-task breakdown, local retrieval/identity/budget/gating contract"}
+    - {artifact: "docs/biographletqa_grag_preprocessing_plan.md", used_for: "Combined design, data model, provenance and lossless/no-leakage principles; no separate constitution was created"}
+    - {artifact: "docs/biographletqa_experiments/mcq_data_verification.md", used_for: "Pinned release integrity, strict schema/join denominators and original reference token evidence"}
+    - {artifact: "docs/biographletqa_experiments/training_configuration.md", used_for: "Pinned model/tokenizer, 8192 ceiling and separate unverified training-memory gate"}
+evidence_mapping:
+  canonical:
+    - {upstream: "plan.md REQ-001/002/008, T004-T009", output: "canonical/qa.jsonl and canonical/record-graphlets.jsonl", evidence: "19958 canonical rows match source facts; 42 explicit schema exclusions"}
+  local_candidates:
+    - {upstream: "plan.md REQ-001/008, T013-T015", output: "candidates/record-egos.jsonl", evidence: "93094 egos, no outside-record membership; independent incoming-adjacency replay"}
+  paired_preflight:
+    - {upstream: "plan.md preselection eligibility, T008 and partial T022/T023", output: "audit/token-eligibility.jsonl", evidence: "347648 ordered selections, 1390592 full chat tokenizations, independent text decoders, max 1635 positions"}
+  publication_boundary:
+    - {upstream: "plan.md REQ-004, partial T024", output: "manifest.json and COMPLETE.json", evidence: "18 payload files verified in a fresh process; training_ready=false; no cloud writes"}
+traceability:
+  - {requirement: "REQ-001", plan_item: "1.2/2.1/3.1", tasks: ["T004", "T005", "T006", "T007", "T008", "T009", "T013", "T015"], files: ["src/utils/biographletqa.py", "src/utils/preprocess_biographletqa.py"], status: "CPU foundation complete; feature/cache portions pending"}
+  - {requirement: "REQ-002", plan_item: "2.1/2.2", tasks: ["T007", "T008", "T009", "T010", "T011", "T012"], files: ["src/utils/preprocess_biographletqa.py"], status: "full pool preflight complete; final 3000 not sampled"}
+  - {requirement: "REQ-003", plan_item: "2.2", tasks: ["T010", "T011", "T012"], files: ["src/utils/biographletqa.py"], status: "provisional grouping only; final splits blocked"}
+  - {requirement: "REQ-004", plan_item: "4.1", tasks: ["T024"], files: ["src/utils/preprocess_biographletqa.py"], status: "intermediate local sealing complete; Drive not run"}
+  - {requirement: "REQ-008", plan_item: "1.2/2.1/3.1/4.1", tasks: ["T004", "T005", "T006", "T008", "T009", "T013", "T015", "T023"], files: ["tests/test_biographletqa_preprocessing.py"], status: "scoped CPU gates pass; downstream runtime gates pending"}
+  - {requirement: "REQ-010", plan_item: "2.1/3.1", tasks: ["T008", "T015"], files: ["src/utils/biographletqa.py"], status: "explicit unreviewed support and target-input separation; evaluation remains pending"}
+output:
+  directory: "dataset/biographletqa/processed/mcq-pool-v1-d1b1828c8a22ff75"
+  status: "candidate_pool_complete"
+  training_ready: false
+  total_files: 20
+  payload_files: 18
+  bytes: 70638921
+  mib: 67.37
+  canonical_records: 19958
+  schema_exclusions: 42
+  motifs: 29
+  minimum_motif_capacity: 265
+  support_unreviewed: 19958
+  candidates: 93094
+  edge_free_candidates: 24923
+  candidate_node_occurrences: 274939
+  candidate_fact_occurrences: 509610
+  ordered_preselection_merges: 347648
+  preselection_merge_node_range: [2, 10]
+  preselection_merge_fact_range: [0, 40]
+  token_overflows: 0
+  paired_max_positions: 1635
+  provisional_groups: 19950
+  nonsingleton_groups: 8
+  largest_group: 2
+  additional_lexical_review_pairs: 0
+test_results:
+  focused_unit_tests:
+    command: "python3 -m unittest discover -s tests -p 'test_biographletqa_preprocessing.py' -v"
+    passed: 10
+    failed: 0
+    skipped: 0
+    failures: []
+  full_pool:
+    command: "TOKENIZERS_PARALLELISM=false python -m src.utils.preprocess_biographletqa --build"
+    result: "PASS"
+    exit_code: 0
+    records: 19958
+    raw_parsed: {mcq: 20000, accepted: 119856, templates: 269574}
+  fresh_checksum_readback:
+    command: "python3 -m src.utils.preprocess_biographletqa --verify dataset/biographletqa/processed/mcq-pool-v1-d1b1828c8a22ff75"
+    result: "PASS"
+    payload_files: 18
+  independent_semantic_readback:
+    result: "PASS"
+    records: 19958
+    unchanged_raw_graphs: 19958
+    candidate_membership_failures: 0
+    unexpected_model_record_fields: 0
+    reference_token_summary_exact_replay: true
+    source_code_fingerprints_match: true
+protocol_violation: false
+errors: []
+warnings:
+  - "Retained unreviewed support is the user-approved policy, not graph-entailment or biomedical-truth certification."
+  - "The lexical Jaccard >=0.8 queue has zero additional pairs; semantic paraphrase coverage is not certified, so final sampling/splits remain blocked."
+  - "No feature/model weights, embeddings, learned selections, selected-view caches, training, GPU test, Drive upload, commit or push."
+  - "Canonical CPU modules live under src/utils to avoid dataset-registry imports loading Torch/ML models; legacy runtime/merge code is untouched."

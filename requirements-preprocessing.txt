@@ -1,0 +1,6 @@
+# CPU-only preprocessing; install separately from the legacy GRAG training stack.
+ijson>=3.3,<4
+transformers==4.57.6
+tokenizers==0.22.2
+huggingface_hub==0.36.2
+Jinja2==3.1.6

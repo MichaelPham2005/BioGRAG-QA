@@ -1,0 +1,181 @@
+metadata:
+  generated: "2026-11-26"
+  source_tasks: "docs/biographletqa_experiments/plan.md"
+  batch_id: "CPU-SAMPLE-002"
+  scope: "CPU pool plus approved whole-group 3000 sampling and exact splits; not training-ready"
+  snapshot: "dataset/biographletqa/processed/mcq-3000-v1-c21eb0f069206215"
+  parent_snapshot: "dataset/biographletqa/processed/mcq-pool-v1-d1b1828c8a22ff75"
+  previous_batch_report: "docs/biographletqa_experiments/cpu-pool-batch-report.yaml"
+summary:
+  total_tasks: 40
+  completed_tasks: 12
+  in_progress_tasks: 5
+  blocked_tasks: 0
+  pending_tasks: 23
+  completion_percentage: 30
+implementation_files:
+  - "src/utils/biographletqa.py"
+  - "src/utils/preprocess_biographletqa.py"
+  - "src/utils/sample_biographletqa.py"
+  - "tests/test_biographletqa_preprocessing.py"
+  - "requirements-preprocessing.txt"
+verification:
+  unit_command: "python3 -m unittest discover -s tests -p 'test_biographletqa_preprocessing.py' -v"
+  passed: 16
+  failed: 0
+  skipped: 0
+  full_build_command: "TOKENIZERS_PARALLELISM=false python -m src.utils.preprocess_biographletqa --build"
+  fresh_readback_command: "python3 -m src.utils.preprocess_biographletqa --verify dataset/biographletqa/processed/mcq-pool-v1-d1b1828c8a22ff75"
+  payload_files_verified: 18
+  canonical_records_verified: 19958
+  unchanged_raw_graph_matches: 19958
+  ordered_top2_selections: 347648
+  full_prompt_tokenizations: 1390592
+  paired_token_overflows: 0
+  paired_max_positions: 1635
+  sampling:
+    command: "python3 -m src.utils.sample_biographletqa --build"
+    fresh_readback_command: "python3 -m src.utils.sample_biographletqa --verify dataset/biographletqa/processed/mcq-3000-v1-c21eb0f069206215"
+    payload_files_verified: 23
+    unchanged_source_records_per_artifact: 3000
+    split_counts: {train: 2400, validation: 300, test: 300}
+    motifs_in_each_split: 29
+    quota_counts: {104: 13, 103: 16}
+    cross_split_groups: 0
+    partial_groups: 0
+    original_or_mcq_fingerprint_crossings: 0
+    reversed_and_randomized_order_replay: "PASS"
+    selected_paired_max_positions: 1551
+    source_pool_checksum_readback: "PASS"
+    manifest_sha256: "107ed1a8ad82ecbb5b79e15d97e6286dcb5ac80b0056a1d944459656255d4562"
+tasks:
+  - task_id: "T002"
+    status: "completed"
+    implementation:
+      files_changed: ["docs/biographletqa_grag_preprocessing_plan.md", "docs/biographletqa_experiments/plan.md"]
+      evidence: "Existing direct code-trace repair/enhancement classification retained; legacy merge/dedup/model/training code unchanged."
+    upstream_trace: {plan_item: "1.1", requirements: ["REQ-001", "REQ-008", "REQ-009", "REQ-010"]}
+  - task_id: "T004"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/preprocess_biographletqa.py", "tests/test_biographletqa_preprocessing.py"]
+      evidence: "check_file verifies pinned bytes/MD5/SHA-256 of all three raw releases; no redownload/overwrite; integrity tamper fixture passes."
+    upstream_trace: {plan_item: "1.2", requirements: ["REQ-001", "REQ-002", "REQ-008"]}
+  - task_id: "T005"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/biographletqa.py", "src/utils/preprocess_biographletqa.py"]
+      evidence: "Hash-pinned official motif catalogue; all full-source undirected shapes validated against declared IDs 1-29 without changing directed facts."
+    upstream_trace: {plan_item: "1.2", requirements: ["REQ-001", "REQ-002", "REQ-008"]}
+  - task_id: "T006"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/biographletqa.py", "src/utils/preprocess_biographletqa.py", "tests/test_biographletqa_preprocessing.py"]
+      evidence: "Bounded JSONL reads, explicit source-ID/schema failures; 20000 MCQs, 119856 accepted rows and 269574 templates accounted; G1 PASS."
+    upstream_trace: {plan_item: "1.2", requirements: ["REQ-001", "REQ-002", "REQ-008"]}
+  - task_id: "T007"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/biographletqa.py", "src/utils/preprocess_biographletqa.py"]
+      evidence: "Canonical QA/own-graphlets preserve unchanged KG IDs/names/directed facts, explicit edge positions, graph hashes and source ID/line provenance."
+    upstream_trace: {plan_item: "2.1", requirements: ["REQ-001", "REQ-002", "REQ-003", "REQ-008", "REQ-010"]}
+  - task_id: "T008"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/biographletqa.py", "src/utils/preprocess_biographletqa.py"]
+      evidence: "19958 valid joins; 42 recorded exclusions; approved unreviewed support policy; all ordered top-2 paired token preflights pass before sampling; prompt allowlist excludes target/reasoning."
+    upstream_trace: {plan_item: "2.1", requirements: ["REQ-001", "REQ-002", "REQ-003", "REQ-008", "REQ-010"]}
+  - task_id: "T009"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/biographletqa.py", "tests/test_biographletqa_preprocessing.py"]
+      evidence: "Distinct IDs with duplicate names, reciprocal/cycle/parallel facts and hostile text delimiters round-trip; independent full readback matches all 19958 raw graphs; G2 structural PASS."
+    upstream_trace: {plan_item: "2.1", requirements: ["REQ-001", "REQ-002", "REQ-003", "REQ-008", "REQ-010"]}
+  - task_id: "T013"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/biographletqa.py", "src/utils/preprocess_biographletqa.py"]
+      evidence: "93094 CPU incoming two-hop induced local egos persisted; one per input node; independent incoming-adjacency replay matches all memberships."
+    upstream_trace: {plan_item: "3.1", requirements: ["REQ-001", "REQ-008", "REQ-010"]}
+  - task_id: "T015"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/biographletqa.py", "tests/test_biographletqa_preprocessing.py", "docs/biographletqa_experiments/plan.md"]
+      evidence: "Local/incoming/edge-free/cycle/reciprocal and annotation-independence fixtures pass; 24923 edge-free egos retained; all preselection merges report 2-10 node and 0-40 fact occurrences."
+    upstream_trace: {plan_item: "3.1", requirements: ["REQ-001", "REQ-008", "REQ-010"]}
+  - task_id: "T001"
+    status: "in-progress"
+    completed_portion: "CPU pool scope, support/grouping gates, top-2/incoming/disjoint policy, official tokenizer revision and reserve approved."
+    remaining: "Training/runtime and review/calibration sub-contracts are not frozen."
+  - task_id: "T014"
+    status: "in-progress"
+    completed_portion: "Record/center/node/edge candidate membership persisted; disjoint occurrence ledgers constructed and checked for all combinations."
+    remaining: "Persist actual selected merge/tensor maps after cosine ranking."
+  - task_id: "T022"
+    status: "in-progress"
+    completed_portion: "Lossless BFS/CSV serializers and independent decoders are implemented and exhaustively preflighted."
+    remaining: "Independent selected-view commands/caches over one frozen retrieval manifest."
+  - task_id: "T023"
+    status: "in-progress"
+    completed_portion: "All candidate-pair hard-text occurrence/token checks pass."
+    remaining: "Actual frozen selection/view/tensor/feature hashes and final training formatting."
+  - task_id: "T024"
+    status: "in-progress"
+    completed_portion: "Intermediate candidate pool is sealed; local full checksums and fresh-process verification pass."
+    remaining: "User-managed Drive upload and remote full read-back/restore; final training-ready snapshot does not exist."
+  - task_id: "T010"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/sample_biographletqa.py", "docs/biographletqa_experiments/grouping_review_decisions.json", "tests/test_biographletqa_preprocessing.py"]
+      evidence: "Explicit risk-accepted grouping approval; 7 keep/1 uncertain decisions preserved; whole-group token eligibility, post-filter motif/label capacity and eligible-singleton completion proof verified. No global paraphrase-certification claim."
+    upstream_trace: {plan_item: "2.2", requirements: ["REQ-002", "REQ-003", "REQ-008", "REQ-009"]}
+  - task_id: "T011"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/sample_biographletqa.py", "src/utils/preprocess_biographletqa.py"]
+      evidence: "Seed-42 one-pass whole-group joint selection/placement; frozen source/group IDs, seeded 13 remainder motifs, exact 13x104+16x103 quotas and 2400/300/300 splits in a new status-specific sealed snapshot."
+    upstream_trace: {plan_item: "2.2", requirements: ["REQ-002", "REQ-003", "REQ-008", "REQ-009"]}
+  - task_id: "T012"
+    status: "completed"
+    implementation:
+      files_changed: ["src/utils/sample_biographletqa.py", "tests/test_biographletqa_preprocessing.py", "docs/biographletqa_experiments/plan.md"]
+      evidence: "G3 PASS under approved grouping policy: 3000 unchanged eligible rows/artifact, all motifs in every split, exact counts, no partial/crossing groups, normalized-fingerprint checks, no seed retries; reversed/randomized source-order replay and fresh semantic/checksum readback pass."
+    upstream_trace: {plan_item: "2.2", requirements: ["REQ-002", "REQ-003", "REQ-008", "REQ-009"]}
+pending_tasks:
+  - {task_id: "T003", reason: "Final training/evaluation/review protocol not frozen"}
+  - {task_id: "T016", reason: "Feature-encoder pinning/extraction is a later phase"}
+  - {task_id: "T017", reason: "No embeddings in this CPU pool batch"}
+  - {task_id: "T018", reason: "No feature caches or Torch/PyG parity gate yet"}
+  - {task_id: "T019", reason: "No learned cosine ranking yet"}
+  - {task_id: "T020", reason: "No frozen selected retrieval manifest yet"}
+  - {task_id: "T021", reason: "No fresh/cache retrieval replay yet"}
+  - {task_id: "T025", reason: "Training integration is outside this phase"}
+  - {task_id: "T026", reason: "Model/gradient/GPU validation is outside this phase"}
+  - {task_id: "T027", reason: "No BFS training run"}
+  - {task_id: "T028", reason: "No final paired-view training dataset"}
+  - {task_id: "T029", reason: "No paired training/runtime validation"}
+  - {task_id: "T030", reason: "No CSV training run"}
+  - {task_id: "T031", reason: "No feature-encoder intervention"}
+  - {task_id: "T032", reason: "No intervention feature caches"}
+  - {task_id: "T033", reason: "No intervention training"}
+  - {task_id: "T034", reason: "No retrieval-encoder intervention"}
+  - {task_id: "T035", reason: "No intervention selections"}
+  - {task_id: "T036", reason: "No retrieval-intervention training"}
+  - {task_id: "T037", reason: "Validation calibration requires actual frozen data/outputs"}
+  - {task_id: "T038", reason: "No frozen test predictions"}
+  - {task_id: "T039", reason: "No blinded held-out audit"}
+  - {task_id: "T040", reason: "Full experiment reproducibility/evaluation remains future work"}
+untracked_changes: []
+traceability_chain:
+  - {requirements: ["REQ-001", "REQ-002", "REQ-008"], plan_items: ["1.2", "2.1", "3.1"], tasks: ["T004", "T005", "T006", "T007", "T008", "T009", "T013", "T015"], status: "CPU pool portion complete; full experiment requirements not complete"}
+  - {requirements: ["REQ-002", "REQ-003", "REQ-008", "REQ-009"], tasks: ["T010", "T011", "T012"], status: "sampling/splits PASS under approved residual-risk grouping policy"}
+  - {requirements: ["REQ-004", "REQ-005", "REQ-006", "REQ-009", "REQ-010"], tasks: ["T014", "T022", "T023", "T024"], status: "partial; no feature/retrieval/training/publication PASS"}
+validation:
+  passed: true
+  basis: "Scoped CPU-POOL-001 plus CPU-SAMPLE-002 tests/full-data readback, not project completeness"
+  errors: []
+  warnings:
+    - "All retained support labels are unreviewed; schema/token success is not biomedical entailment"
+    - "Zero lexical review pairs does not certify semantic paraphrase separation"
+    - "Torch/PyG parity, features, actual cosine-selected tensors/views, model training and dual-T4 memory remain unverified"
+    - "Final 3000 IDs/splits are frozen but are not an embedded/retrieval-selected training dataset; no Drive upload/read-back, commit or push"
