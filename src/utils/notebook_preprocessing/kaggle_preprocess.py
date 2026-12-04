@@ -65,7 +65,7 @@ def text_tables(triples, dataset):
     )
 
 
-def prepare(dataset, output, raw=None, revision="main"):
+def prepare(dataset, output, raw=None, revision="main", split_seed=42):
     """Write text only: no import of the original model-loading dataset package."""
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -101,10 +101,12 @@ def prepare(dataset, output, raw=None, revision="main"):
                 raise ValueError(f"Malformed ExplaGraphs graph at row {len(rows)}")
             question = f"Argument 1: {row.arg1}\nArgument 2: {row.arg2}\n{PROMPT}"
             rows.append((question, question, row.label, triples, None))
-        train, rest = train_test_split(list(range(len(rows))), test_size=0.4, random_state=42)
-        val, test = train_test_split(rest, test_size=0.5, random_state=42)
+        train, rest = train_test_split(list(range(len(rows))), test_size=0.4, random_state=split_seed)
+        val, test = train_test_split(rest, test_size=0.5, random_state=split_seed)
         source_splits = {"train": train, "val": val, "test": test}
         provenance = {"file": Path(raw).name, "sha256": digest(raw)}
+        if split_seed != 42:
+            provenance["split_seed"] = split_seed
     for directory in ("nodes", "edges", "split"):
         (output / directory).mkdir(exist_ok=True)
     source_locations = {
@@ -510,6 +512,7 @@ def main():
     preparation.add_argument("--output", required=True)
     preparation.add_argument("--raw")
     preparation.add_argument("--revision", default="main")
+    preparation.add_argument("--split-seed", dest="split_seed", type=int, default=42)
     processing = commands.add_parser("worker")
     processing.add_argument("--output", required=True)
     processing.add_argument("--shard", type=int, required=True)
