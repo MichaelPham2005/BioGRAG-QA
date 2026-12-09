@@ -84,7 +84,7 @@ def main(args):
             training_done = resume_state["training_done"]
 
     initial_progress = min(num_training_steps, start_epoch * steps_per_epoch + resume_step)
-    progress_bar = tqdm(range(num_training_steps), initial=initial_progress)
+    progress_bar = tqdm(range(num_training_steps), initial=initial_progress, mininterval=30.0)
     save_every_steps = int(getattr(args, "save_every_steps", 0))
 
     if not training_done:
@@ -199,7 +199,7 @@ def main(args):
     model = _reload_best_model(model, args)
     model.eval()
     eval_output = []
-    progress_bar_test = tqdm(range(len(test_loader)))
+    progress_bar_test = tqdm(range(len(test_loader)), mininterval=30.0)
     for step, batch in enumerate(test_loader):
         with torch.inference_mode():
             output = model.inference(batch)
