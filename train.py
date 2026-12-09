@@ -189,6 +189,8 @@ def main(args):
     else:
         print("Resumed checkpoint already completed training; proceeding directly to test evaluation.")
 
+    del optimizer
+    gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
@@ -199,7 +201,7 @@ def main(args):
     eval_output = []
     progress_bar_test = tqdm(range(len(test_loader)))
     for step, batch in enumerate(test_loader):
-        with torch.no_grad():
+        with torch.inference_mode():
             output = model.inference(batch)
             eval_output.append(output)
 

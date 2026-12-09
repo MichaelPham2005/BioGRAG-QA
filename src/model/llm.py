@@ -43,7 +43,17 @@ def load_backbone_llm(args):
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=select_autocast_dtype(),
         )
-        model_kwargs["device_map"] = {"": 0} if n_gpus == 1 else "auto"
+        if n_gpus == 1:
+            model_kwargs["device_map"] = {"": 0}
+        else:
+            model_kwargs["device_map"] = "auto"
+            # Leave extra headroom on GPU 0 for GNN, projector, and inputs_embeds
+            gpu0_gib = max(4, int(torch.cuda.get_device_properties(0).total_memory / 2**30) - 6)
+            max_mem = {0: f"{gpu0_gib}GiB"}
+            for i in range(1, n_gpus):
+                gi_gib = max(6, int(torch.cuda.get_device_properties(i).total_memory / 2**30) - 2)
+                max_mem[i] = f"{gi_gib}GiB"
+            model_kwargs["max_memory"] = max_mem
     elif n_gpus == 1:
         model_kwargs["torch_dtype"] = torch.float16
         model_kwargs["device_map"] = {"": 0}
