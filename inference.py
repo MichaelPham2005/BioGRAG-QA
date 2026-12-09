@@ -16,11 +16,13 @@ from src.utils.collate import collate_fn
 def main(args):
 
     # Step 1: Set up wandb
-    os.environ["WANDB_MODE"] = getattr(args, "wandb_mode", "online")
+    wandb_mode = getattr(args, "wandb_mode", "online")
+    os.environ["WANDB_MODE"] = wandb_mode
     seed = args.seed
     wandb.init(project=f"{args.project}",
                name=f"{args.dataset}_{args.model_name}_seed{seed}",
-               config=args)
+               config=args,
+               mode=wandb_mode)
 
     seed_everything(seed=seed)
     print(args)
