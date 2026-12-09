@@ -37,6 +37,8 @@ def parse_args_llama():
     # Dataset / retrieval mode (used by medqa_usmle)
     parser.add_argument("--medqa_mode", type=str, default='auto')
     parser.add_argument("--wandb_mode", type=str, default='online')
+    parser.add_argument("--resume", type=str, default='False')
+    parser.add_argument("--save_every_steps", type=int, default=500)
 
     # GNN related
     parser.add_argument("--gnn_model_name", type=str, default='gat')

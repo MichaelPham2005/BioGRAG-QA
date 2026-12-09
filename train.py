@@ -10,7 +10,12 @@ from src.model import load_model, llama_model_path
 from src.dataset import load_dataset
 from src.utils.evaluate import eval_funcs
 from src.utils.config import parse_args_llama
-from src.utils.ckpt import _save_checkpoint, _reload_best_model
+from src.utils.ckpt import (
+    _save_checkpoint,
+    _save_last_checkpoint,
+    _load_last_checkpoint,
+    _reload_best_model,
+)
 from src.utils.collate import collate_fn
 from src.utils.seed import seed_everything
 from src.utils.lr_schedule import adjust_learning_rate
@@ -55,62 +60,132 @@ def main(args):
     print(f"trainable params: {trainable_params} || all params: {all_param} || trainable%: {100 * trainable_params / all_param}")
 
     # Step 5. Training
-    num_training_steps = args.num_epochs * len(train_loader)
-    progress_bar = tqdm(range(num_training_steps))
+    steps_per_epoch = len(train_loader)
+    num_training_steps = args.num_epochs * steps_per_epoch
     best_val_loss = float('inf')
     best_epoch = 0
+    start_epoch = 0
+    resume_step = 0
+    resume_epoch_loss = 0.0
+    resume_accum_loss = 0.0
+    training_done = False
 
-    for epoch in range(args.num_epochs):
+    if str(getattr(args, "resume", "False")).lower() == "true":
+        resume_state = _load_last_checkpoint(model, optimizer, args)
+        if resume_state is not None:
+            start_epoch = resume_state["epoch"]
+            resume_step = resume_state["step"]
+            best_val_loss = resume_state["best_val_loss"]
+            best_epoch = resume_state["best_epoch"]
+            resume_epoch_loss = resume_state["epoch_loss"]
+            resume_accum_loss = resume_state["accum_loss"]
+            training_done = resume_state["training_done"]
 
-        model.train()
-        epoch_loss, accum_loss = 0., 0.
+    initial_progress = min(num_training_steps, start_epoch * steps_per_epoch + resume_step)
+    progress_bar = tqdm(range(num_training_steps), initial=initial_progress)
+    save_every_steps = int(getattr(args, "save_every_steps", 0))
 
-        for step, batch in enumerate(train_loader):
+    if not training_done:
+        for epoch in range(start_epoch, args.num_epochs):
+            epoch_gen = torch.Generator().manual_seed(args.seed + epoch)
+            epoch_train_loader = DataLoader(
+                train_dataset,
+                batch_size=args.batch_size,
+                drop_last=True,
+                pin_memory=True,
+                shuffle=True,
+                generator=epoch_gen,
+                collate_fn=collate_fn,
+            )
 
-            optimizer.zero_grad()
-            loss = model(batch)
-            loss.backward()
+            model.train()
+            if epoch == start_epoch and resume_step > 0:
+                epoch_loss = resume_epoch_loss
+                accum_loss = resume_accum_loss
+                print(f"Fast-forwarding epoch {epoch} to step {resume_step}/{steps_per_epoch}...")
+            else:
+                epoch_loss, accum_loss = 0.0, 0.0
 
-            clip_grad_norm_(optimizer.param_groups[0]['params'], 0.1)
+            for step, batch in enumerate(epoch_train_loader):
+                if epoch == start_epoch and step < resume_step:
+                    continue
 
-            if (step + 1) % args.grad_steps == 0:
-                adjust_learning_rate(optimizer.param_groups[0], args.lr, step / len(train_loader) + epoch, args)
-
-            optimizer.step()
-            epoch_loss, accum_loss = epoch_loss + loss.item(), accum_loss + loss.item()
-
-            if (step + 1) % args.grad_steps == 0:
-                lr = optimizer.param_groups[0]["lr"]
-                wandb.log({'Lr': lr})
-                wandb.log({'Accum Loss': accum_loss / args.grad_steps})
-                accum_loss = 0.
-
-            progress_bar.update(1)
-
-        print(f"Epoch: {epoch}|{args.num_epochs}: Train Loss (Epoch Mean): {epoch_loss / len(train_loader)}")
-        wandb.log({'Train Loss (Epoch Mean)': epoch_loss / len(train_loader)})
-
-        val_loss = 0.
-        eval_output = []
-        model.eval()
-        with torch.no_grad():
-            for step, batch in enumerate(val_loader):
+                optimizer.zero_grad()
                 loss = model(batch)
-                val_loss += loss.item()
-            val_loss = val_loss/len(val_loader)
-            print(f"Epoch: {epoch}|{args.num_epochs}: Val Loss: {val_loss}")
-            wandb.log({'Val Loss': val_loss})
+                loss.backward()
 
-        if val_loss < best_val_loss:
-            best_val_loss = val_loss
-            _save_checkpoint(model, optimizer, epoch, args, is_best=True)
-            best_epoch = epoch
+                clip_grad_norm_(optimizer.param_groups[0]['params'], 0.1)
 
-        print(f'Epoch {epoch} Val Loss {val_loss} Best Val Loss {best_val_loss} Best Epoch {best_epoch}')
+                if (step + 1) % args.grad_steps == 0:
+                    adjust_learning_rate(optimizer.param_groups[0], args.lr, step / steps_per_epoch + epoch, args)
 
-        if epoch - best_epoch >= args.patience:
-            print(f'Early stop at epoch {epoch}')
-            break
+                optimizer.step()
+                epoch_loss, accum_loss = epoch_loss + loss.item(), accum_loss + loss.item()
+
+                if (step + 1) % args.grad_steps == 0:
+                    lr = optimizer.param_groups[0]["lr"]
+                    wandb.log({'Lr': lr})
+                    wandb.log({'Accum Loss': accum_loss / args.grad_steps})
+                    accum_loss = 0.0
+
+                progress_bar.update(1)
+
+                if save_every_steps > 0 and (step + 1) % save_every_steps == 0 and (step + 1) < steps_per_epoch:
+                    _save_last_checkpoint(
+                        model,
+                        optimizer,
+                        epoch=epoch,
+                        step=step + 1,
+                        best_val_loss=best_val_loss,
+                        best_epoch=best_epoch,
+                        epoch_loss=epoch_loss,
+                        accum_loss=accum_loss,
+                        training_done=False,
+                        args=args,
+                    )
+
+            resume_step = 0
+            print(f"Epoch: {epoch}|{args.num_epochs}: Train Loss (Epoch Mean): {epoch_loss / steps_per_epoch}")
+            wandb.log({'Train Loss (Epoch Mean)': epoch_loss / steps_per_epoch})
+
+            val_loss = 0.0
+            model.eval()
+            with torch.no_grad():
+                for _, batch in enumerate(val_loader):
+                    loss = model(batch)
+                    val_loss += loss.item()
+                val_loss = val_loss / len(val_loader)
+                print(f"Epoch: {epoch}|{args.num_epochs}: Val Loss: {val_loss}")
+                wandb.log({'Val Loss': val_loss})
+
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
+                _save_checkpoint(model, optimizer, epoch, args, is_best=True)
+                best_epoch = epoch
+
+            print(f'Epoch {epoch} Val Loss {val_loss} Best Val Loss {best_val_loss} Best Epoch {best_epoch}')
+
+            early_stop = (epoch - best_epoch >= args.patience)
+            next_epoch = epoch + 1
+            done_now = early_stop or (next_epoch >= args.num_epochs)
+            _save_last_checkpoint(
+                model,
+                optimizer,
+                epoch=next_epoch,
+                step=0,
+                best_val_loss=best_val_loss,
+                best_epoch=best_epoch,
+                epoch_loss=0.0,
+                accum_loss=0.0,
+                training_done=done_now,
+                args=args,
+            )
+
+            if early_stop:
+                print(f'Early stop at epoch {epoch}')
+                break
+    else:
+        print("Resumed checkpoint already completed training; proceeding directly to test evaluation.")
 
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
