@@ -19,6 +19,7 @@ from src.utils.lr_schedule import adjust_learning_rate
 def main(args):
 
     # Step 1: Set up wandb
+    os.environ["WANDB_MODE"] = getattr(args, "wandb_mode", "online")
     seed = args.seed
     wandb.init(project=f"{args.project}",
                name=f"{args.dataset}_{args.model_name}_seed{seed}",
@@ -27,7 +28,8 @@ def main(args):
     seed_everything(seed=args.seed)
     print(args)
 
-    dataset = load_dataset[args.dataset]()
+    dataset_kwargs = {"mode": args.medqa_mode} if args.dataset == "medqa_usmle" else {}
+    dataset = load_dataset[args.dataset](**dataset_kwargs)
     idx_split = dataset.get_idx_split()
 
     # Step 2: Build Dataset
@@ -56,6 +58,7 @@ def main(args):
     num_training_steps = args.num_epochs * len(train_loader)
     progress_bar = tqdm(range(num_training_steps))
     best_val_loss = float('inf')
+    best_epoch = 0
 
     for epoch in range(args.num_epochs):
 

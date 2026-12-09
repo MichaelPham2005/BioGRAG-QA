@@ -1,7 +1,7 @@
 import contextlib
 import torch
 from torch.cuda.amp import autocast as autocast
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from peft import (
     LoraConfig,
     get_peft_model,
@@ -14,6 +14,70 @@ EOS = '</s>'
 
 IGNORE_INDEX = -100
 
+
+def select_autocast_dtype():
+    """Return bfloat16 on Ampere+ GPUs and float16 on older GPUs such as T4."""
+    if torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8:
+        return torch.bfloat16
+    return torch.float16
+
+
+def load_backbone_llm(args):
+    """Load tokenizer and CausalLM with optional 4-bit QLoRA and single/multi-GPU support."""
+    print('Loading LLAMA')
+    n_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
+    revision = "main"
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(args.llm_model_path, use_fast=False, revision=revision)
+    except Exception:
+        tokenizer = AutoTokenizer.from_pretrained(args.llm_model_path, use_fast=True, revision=revision)
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
+    tokenizer.padding_side = 'left'
+
+    model_kwargs = {"low_cpu_mem_usage": True, "revision": revision}
+    use_4bit = str(getattr(args, "load_in_4bit", "False")).lower() == "true"
+    if use_4bit and n_gpus > 0:
+        model_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=select_autocast_dtype(),
+        )
+        model_kwargs["device_map"] = {"": 0} if n_gpus == 1 else "auto"
+    elif n_gpus == 1:
+        model_kwargs["torch_dtype"] = torch.float16
+        model_kwargs["device_map"] = {"": 0}
+    elif n_gpus > 1:
+        model_kwargs["torch_dtype"] = torch.float16
+        model_kwargs["device_map"] = "auto"
+        model_kwargs["max_memory"] = {i: '20GiB' for i in range(n_gpus)}
+    else:
+        model_kwargs["torch_dtype"] = torch.float32
+
+    model = AutoModelForCausalLM.from_pretrained(args.llm_model_path, **model_kwargs)
+
+    if str(args.llm_frozen) == 'True':
+        print("Freezing LLAMA!")
+        for _, param in model.named_parameters():
+            param.requires_grad = False
+    else:
+        print("Training LLAMA with LORA!")
+        model = prepare_model_for_kbit_training(model)
+        config = LoraConfig(
+            r=8,
+            lora_alpha=16,
+            target_modules=["q_proj", "v_proj"],
+            lora_dropout=0.05,
+            bias="none",
+            task_type="CAUSAL_LM",
+        )
+        model = get_peft_model(model, config)
+
+    print('Finish loading LLAMA!')
+    return model, tokenizer
+
+
 class LLM(torch.nn.Module):
 
     def __init__(
@@ -25,64 +89,17 @@ class LLM(torch.nn.Module):
         self.max_txt_len = args.max_txt_len
         self.max_new_tokens = args.max_new_tokens
 
-        print('Loading LLAMA')
-        kwargs = {
-            "max_memory": {0: '20GiB', 1: '20GiB', 2: '20GiB', 3: '20GiB'},
-            "device_map": "auto",
-            "revision": "main",
-        }
-        self.tokenizer = AutoTokenizer.from_pretrained(args.llm_model_path, use_fast=False, revision=kwargs["revision"])
-        self.tokenizer.pad_token_id = 0
-        self.tokenizer.padding_side = 'left'
-
-        model = AutoModelForCausalLM.from_pretrained(
-            args.llm_model_path,
-            torch_dtype=torch.float16,
-            low_cpu_mem_usage=True,
-            **kwargs
-        )
-
-        if args.llm_frozen == 'True':
-            print("Freezing LLAMA!")
-            for name, param in model.named_parameters():
-                param.requires_grad = False
-        else:
-            print("Training LLAMA with LORA!")
-            model = prepare_model_for_kbit_training(model)
-
-            lora_r: int = 8
-            lora_alpha: int = 16
-            lora_dropout: float = 0.05
-            lora_target_modules = [
-                "q_proj",
-                "v_proj",
-            ]
-            config = LoraConfig(
-                r=lora_r,
-                lora_alpha=lora_alpha,
-                target_modules=lora_target_modules,
-                lora_dropout=lora_dropout,
-                bias="none",
-                task_type="CAUSAL_LM",
-            )
-            model = get_peft_model(model, config)
-
-        self.model = model
-        print('Finish loading LLAMA!')
-
-        self.word_embedding = self.model.model.get_input_embeddings()
+        self.model, self.tokenizer = load_backbone_llm(args)
+        self.word_embedding = self.model.get_input_embeddings()
 
     @property
     def device(self):
         return list(self.parameters())[0].device
 
-    def maybe_autocast(self, dtype=torch.bfloat16):
-        # if on cpu, don't use autocast
-        # if on gpu, use autocast with dtype if provided, otherwise use torch.float16
+    def maybe_autocast(self, dtype=None):
         enable_autocast = self.device != torch.device("cpu")
-
         if enable_autocast:
-            return torch.cuda.amp.autocast(dtype=dtype)
+            return torch.cuda.amp.autocast(dtype=dtype or select_autocast_dtype())
         else:
             return contextlib.nullcontext()
 

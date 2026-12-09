@@ -9,9 +9,18 @@ from src.utils.text_graph import hard_prompt
 
 llm = "meta-llama/Llama-2-13b-hf"
 sentence_lm = 'sbert'
-sentence_model, sentence_tokenizer, _ = load_model[sentence_lm]()
-text2embedding = load_text2embedding[sentence_lm]
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+_sentence_cache = None
+
+
+def _get_sentence_encoder():
+    """Lazily load SBERT encoder only when text embedding is requested."""
+    global _sentence_cache
+    if _sentence_cache is None:
+        sentence_model, sentence_tokenizer, _ = load_model[sentence_lm]()
+        text2embedding = load_text2embedding[sentence_lm]
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        _sentence_cache = (sentence_model, sentence_tokenizer, text2embedding, device)
+    return _sentence_cache
 
 def find_path(graph, start_node, end_node):
     try:
@@ -67,7 +76,7 @@ def get_augmented_triplets(path_model, path_tokenizer, subgraph_edge_indices, te
                 node_texts[head], edge_texts[edge_index], node_texts[tail]
             ]))
 
-            inputs = path_tokenizer.encode(prompts, return_tensors='pt').to(device)
+            inputs = path_tokenizer.encode(prompts, return_tensors='pt').to(path_model.device)
             outputs = path_model.generate(inputs, max_length=128, num_return_sequences=1)
             textual_path = path_tokenizer.decode(outputs[0][inputs.shape[-1]:], skip_special_tokens=True)
             flatten_graph += textual_path.split("\n")[-1]   
@@ -224,15 +233,33 @@ def retrive_on_graphs(graph, q_emb, textual_nodes, textual_edges, topk=10, k = 2
 
     if len(textual_nodes) == 0 or len(textual_edges) == 0:
         desc = textual_nodes.to_csv(index=False) + '\n' + textual_edges.to_csv(index=False, columns=['src', 'edge_attr', 'dst'])
-        graph = Data(x=graph.x, edge_index=graph.edge_index, edge_attr=graph.edge_attr, num_nodes=graph.num_nodes)
-        if sims is not None:
-            return graph, desc
+        num_nodes = graph.num_nodes
+        edge_index = graph.edge_index
+        edge_attr = graph.edge_attr
+        if edge_index is None or edge_index.size(1) == 0:
+            self_loops = torch.arange(num_nodes, dtype=torch.long)
+            edge_index = torch.stack([self_loops, self_loops], dim=0)
+            edge_attr = torch.zeros((num_nodes, q_emb.shape[0]), dtype=q_emb.dtype)
+            question_edge = torch.zeros((num_nodes, q_emb.shape[0]), dtype=q_emb.dtype)
         else:
-            return torch.zeros(0,  dtype=q_emb.dtype), (graph, desc)
+            question_edge = q_emb.unsqueeze(0).repeat(edge_attr.size(0), 1)
+        out_graph = Data(
+            x=graph.x,
+            edge_index=edge_index,
+            edge_attr=edge_attr,
+            question_node=q_emb.unsqueeze(0).repeat(num_nodes, 1),
+            question_edge=question_edge,
+            num_nodes=num_nodes,
+        )
+        if sims is not None:
+            return out_graph, desc
+        else:
+            return torch.zeros(num_nodes, dtype=q_emb.dtype), (out_graph, desc)
 
     edges_mapping = [(src, dst) for _, (src, dst) in enumerate(graph.edge_index.T.numpy())]
-    if sims is not None: 
-        top_k_indices = torch.topk(sims, topk, largest=True).indices.tolist()
+    if sims is not None:
+        k_top = min(topk, sims.numel())
+        top_k_indices = torch.topk(sims, k_top, largest=True).indices.tolist()
         return find_topk_subgraph(graph, q_emb, top_k_indices, edges_mapping, textual_nodes, textual_edges, k, topk_entity)
     
     if augment in {"path", "triplet"}:
@@ -313,7 +340,9 @@ def retrive_on_graphs(graph, q_emb, textual_nodes, textual_edges, topk=10, k = 2
         else:
              raise ValueError("Select 'augment' mode from: 'trunk', 'path', 'triplet' or 'none'.")
     
-    if augment != "none":  subg_embs = text2embedding(sentence_model, sentence_tokenizer, device, flatten_graphs)
+    if augment != "none":
+        sentence_model, sentence_tokenizer, text2embedding, device = _get_sentence_encoder()
+        subg_embs = text2embedding(sentence_model, sentence_tokenizer, device, flatten_graphs)
     else: subg_embs = torch.stack(subg_embs)
     sims = torch.nn.CosineSimilarity(dim=-1)(q_emb, subg_embs)
 

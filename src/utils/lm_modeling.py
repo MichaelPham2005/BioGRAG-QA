@@ -1,5 +1,8 @@
 from tqdm import tqdm
-import gensim
+try:
+    import gensim
+except ImportError:
+    gensim = None
 import torch
 from torch import nn
 import torch.nn.functional as F

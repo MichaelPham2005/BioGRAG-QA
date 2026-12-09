@@ -1,4 +1,5 @@
 import json
+import os
 import pandas as pd
 import re
 import string
@@ -133,10 +134,73 @@ def get_accuracy_webqsp(eval_output, path):
     return hit
 
 
+def _parse_mcq_choice(text: str):
+    """Extract the first standalone multiple-choice letter (A-D) from model output."""
+    cleaned = str(text).strip()
+    match_ans = re.search(r"(?:answer\s*[:\-]?\s*)?\b([A-D])\b", cleaned, flags=re.IGNORECASE)
+    if match_ans:
+        return match_ans.group(1).upper()
+    return None
+
+
+def get_accuracy_medqa(eval_output, path):
+    """Evaluate 4-option multiple-choice accuracy and macro-F1 on MedQA-USMLE."""
+    df = pd.concat([pd.DataFrame(d) for d in eval_output], ignore_index=True)
+    with open(path, "w") as f:
+        for _, row in df.iterrows():
+            f.write(json.dumps(dict(row)) + "\n")
+
+    labels = ["A", "B", "C", "D"]
+    confusion = {gold: {pred: 0 for pred in labels + ["invalid"]} for gold in labels}
+    correct = 0
+    invalid = 0
+
+    for pred_raw, gold_raw in zip(df["pred"], df["label"]):
+        gold = str(gold_raw).strip().upper()
+        pred = _parse_mcq_choice(pred_raw)
+        if pred is None:
+            invalid += 1
+            if gold in confusion:
+                confusion[gold]["invalid"] += 1
+            continue
+        if pred == gold:
+            correct += 1
+        if gold in confusion:
+            confusion[gold][pred] += 1
+
+    f1_scores = []
+    for cls in labels:
+        tp = confusion[cls][cls]
+        fp = sum(confusion[g][cls] for g in labels if g != cls)
+        fn = sum(confusion[cls][p] for p in labels + ["invalid"] if p != cls)
+        denom = 2 * tp + fp + fn
+        f1_scores.append((2 * tp / denom) if denom > 0 else 0.0)
+
+    total = len(df)
+    accuracy = (correct / total) if total > 0 else 0.0
+    macro_f1 = sum(f1_scores) / len(labels)
+
+    metrics = {
+        "count": total,
+        "correct": correct,
+        "accuracy": accuracy,
+        "macro_f1": macro_f1,
+        "invalid_outputs": invalid,
+        "confusion": confusion,
+    }
+    metrics_path = os.path.splitext(path)[0] + ".metrics.json"
+    with open(metrics_path, "w") as f:
+        json.dump(metrics, f, indent=2)
+
+    print(f"MedQA Accuracy: {accuracy:.4f} ({correct}/{total}) | Macro-F1: {macro_f1:.4f} | Invalid: {invalid}")
+    return accuracy
+
+
 eval_funcs = {
     "expla_graphs": get_accuracy_expla_graphs,
     "scene_graphs": get_accuracy_gqa,
     "scene_graphs_baseline": get_accuracy_gqa,
     "webqsp": get_accuracy_webqsp,
     "webqsp_baseline": get_accuracy_webqsp,
+    "medqa_usmle": get_accuracy_medqa,
 }

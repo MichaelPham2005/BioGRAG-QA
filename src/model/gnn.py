@@ -72,11 +72,10 @@ class GAT(nn.Module):
         else:
             raise ValueError("Choose from 'euclidean', 'manhattan' and 'element'.")
         x_weights = self.mlp_x(x_dist).sigmoid()  # Using sigmoid to scale weights between 0 and 1
-        x *= x_weights
+        x = x * x_weights
 
-        if not torch.any(edge_attr):
-            pass
-        else:
+        has_edge_attr = edge_attr is not None and edge_attr.numel() > 0 and torch.any(edge_attr)
+        if has_edge_attr:
             if edge_attr.dim() == 3:
                 edge_attr = edge_attr.view(-1, edge_attr.size(2))  # Flatten if directed graph
 
@@ -91,22 +90,24 @@ class GAT(nn.Module):
                 raise ValueError("Choose from 'euclidean', 'manhattan' and 'element'.")
             edge_weights = self.mlp_edge_attr(edge_dist).sigmoid()
             edge_weights = edge_weights.view(*edge_attr.shape[:-1], 1)  # Reshape weights to match edge_attr
-            edge_attr *= edge_weights
+            edge_attr = edge_attr * edge_weights
 
             if edge_attr.dim() > 2:
                 edge_attr = edge_attr.view(2, -1, edge_attr.size(-1))  # Reshape back for directed graph
 
-        if not torch.any(edge_attr):
+        if not has_edge_attr:
             for i, conv in enumerate(self.convs[:-1]):
                 x = conv(x, edge_index=edge_index)
-                x = self.bns[i](x)
+                if x.size(0) > 1 or not self.training:
+                    x = self.bns[i](x)
                 x = F.relu(x)
                 x = F.dropout(x, p=self.dropout, training=self.training)
             x = self.convs[-1](x, edge_index=edge_index)
         else:
             for i, conv in enumerate(self.convs[:-1]):
                 x = conv(x, edge_index=edge_index, edge_attr=edge_attr)
-                x = self.bns[i](x)
+                if x.size(0) > 1 or not self.training:
+                    x = self.bns[i](x)
                 x = F.relu(x)
                 x = F.dropout(x, p=self.dropout, training=self.training)
             x = self.convs[-1](x, edge_index=edge_index, edge_attr=edge_attr)
@@ -163,11 +164,10 @@ class GraphTransformer(torch.nn.Module):
         else:
             raise ValueError("Choose from 'euclidean', 'manhattan' and 'element'.")
         x_weights = self.mlp_x(x_dist).sigmoid()  # Using sigmoid to scale weights between 0 and 1
-        x *= x_weights
+        x = x * x_weights
 
-        if not torch.any(edge_attr):
-            pass
-        else:
+        has_edge_attr = edge_attr is not None and edge_attr.numel() > 0 and torch.any(edge_attr)
+        if has_edge_attr:
             if edge_attr.dim() == 3:
                 edge_attr = edge_attr.view(-1, edge_attr.size(2))  # Flatten if directed graph
 
@@ -182,22 +182,24 @@ class GraphTransformer(torch.nn.Module):
                 raise ValueError("Choose from 'euclidean', 'manhattan' and 'element'.")
             edge_weights = self.mlp_edge_attr(edge_dist).sigmoid()
             edge_weights = edge_weights.view(*edge_attr.shape[:-1], 1)  # Reshape weights to match edge_attr
-            edge_attr *= edge_weights
+            edge_attr = edge_attr * edge_weights
 
             if edge_attr.dim() > 2:
                 edge_attr = edge_attr.view(2, -1, edge_attr.size(-1))  # Reshape back for directed graph
 
-        if not torch.any(edge_attr):
+        if not has_edge_attr:
             for i, conv in enumerate(self.convs[:-1]):
                 x = conv(x, edge_index=edge_index)
-                x = self.bns[i](x)
+                if x.size(0) > 1 or not self.training:
+                    x = self.bns[i](x)
                 x = F.relu(x)
                 x = F.dropout(x, p=self.dropout, training=self.training)
             x = self.convs[-1](x, edge_index=edge_index)
         else:
             for i, conv in enumerate(self.convs[:-1]):
                 x = conv(x, edge_index=edge_index, edge_attr=edge_attr)
-                x = self.bns[i](x)
+                if x.size(0) > 1 or not self.training:
+                    x = self.bns[i](x)
                 x = F.relu(x)
                 x = F.dropout(x, p=self.dropout, training=self.training)
             x = self.convs[-1](x, edge_index=edge_index, edge_attr=edge_attr)

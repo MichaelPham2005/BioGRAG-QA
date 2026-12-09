@@ -16,6 +16,7 @@ from src.utils.collate import collate_fn
 def main(args):
 
     # Step 1: Set up wandb
+    os.environ["WANDB_MODE"] = getattr(args, "wandb_mode", "online")
     seed = args.seed
     wandb.init(project=f"{args.project}",
                name=f"{args.dataset}_{args.model_name}_seed{seed}",
@@ -24,7 +25,8 @@ def main(args):
     seed_everything(seed=seed)
     print(args)
 
-    dataset = load_dataset[args.dataset]()
+    dataset_kwargs = {"mode": args.medqa_mode} if args.dataset == "medqa_usmle" else {}
+    dataset = load_dataset[args.dataset](**dataset_kwargs)
     idx_split = dataset.get_idx_split()
 
     # Step 2: Build Node Classification Dataset

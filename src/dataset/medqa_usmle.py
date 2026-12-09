@@ -1,0 +1,70 @@
+import json
+import os
+from pathlib import Path
+
+import pandas as pd
+import torch
+from torch.utils.data import Dataset
+
+PATH = "dataset/medqa_usmle"
+
+
+class MedQAUSMLEDataset(Dataset):
+    """MedQA-USMLE 4-option clinical QA dataset backed by QA-GNN unioned DDB subgraphs."""
+
+    def __init__(self, mode: str = "auto", path: str = PATH):
+        super().__init__()
+        self.path = Path(path)
+        self.prompt = (
+            "Based on the medical knowledge graph and clinical vignette, choose the single best option "
+            "(A, B, C, or D). Answer with only the option letter."
+        )
+        self.graph = None
+        self.graph_type = "Biomedical Knowledge Graph"
+
+        with open(self.path / "questions.jsonl", encoding="utf-8") as f:
+            self.records = [json.loads(line) for line in f]
+
+        if mode == "auto":
+            has_cached = (self.path / "cached_graphs" / "0.pt").is_file() and (self.path / "cached_desc" / "0.txt").is_file()
+            self.mode = "2hop" if has_cached else "full"
+        else:
+            if mode not in ("full", "2hop"):
+                raise ValueError(f"Unsupported medqa_usmle mode '{mode}'. Choose 'auto', 'full', or '2hop'.")
+            self.mode = mode
+
+    def __len__(self):
+        return len(self.records)
+
+    def __getitem__(self, index):
+        rec = self.records[index]
+        if self.mode == "2hop":
+            graph = torch.load(self.path / "cached_graphs" / f"{index}.pt", weights_only=False)
+            desc = (self.path / "cached_desc" / f"{index}.txt").read_text(encoding="utf-8")
+        else:
+            graph = torch.load(self.path / "graphs" / f"{index}.pt", weights_only=False)
+            nodes = pd.read_csv(self.path / "nodes" / f"{index}.csv")
+            edges = pd.read_csv(self.path / "edges" / f"{index}.csv")
+            desc = nodes.to_csv(index=False) + "\n" + edges.to_csv(index=False)
+
+        return {
+            "id": index,
+            "label": rec["answerKey"],
+            "desc": desc,
+            "graph": graph,
+            "question": rec["question_text"],
+        }
+
+    def get_idx_split(self):
+        splits = {}
+        for split_name in ("train", "val", "test"):
+            split_file = self.path / "split" / f"{split_name}_indices.txt"
+            with open(split_file, encoding="utf-8") as f:
+                splits[split_name] = [int(line.strip()) for line in f if line.strip()]
+        return splits
+
+
+if __name__ == "__main__":
+    mode = os.environ.get("MEDQA_MODE", "auto")
+    dataset = MedQAUSMLEDataset(mode=mode)
+    print(f"Loaded MedQAUSMLEDataset(mode={dataset.mode}, len={len(dataset)})")

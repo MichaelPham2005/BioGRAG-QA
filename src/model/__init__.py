@@ -14,4 +14,6 @@ llama_model_path = {
     '13b': 'meta-llama/Llama-2-13b-hf',
     '7b_chat': 'meta-llama/Llama-2-7b-chat-hf',
     '13b_chat': 'meta-llama/Llama-2-13b-chat-hf',
+    'llama3_8b': 'meta-llama/Meta-Llama-3-8B',
+    'llama3_8b_instruct': 'meta-llama/Meta-Llama-3-8B-Instruct',
 }

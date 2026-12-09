@@ -46,7 +46,7 @@ def _reload_best_model(model, args):
 
     print("Loading checkpoint from {}.".format(checkpoint_path))
 
-    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model.load_state_dict(checkpoint["model"], strict=False)
 
     return model
@@ -58,7 +58,7 @@ def _reload_model(model, checkpoint_path):
 
     print("Loading checkpoint from {}.".format(checkpoint_path))
 
-    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model.load_state_dict(checkpoint["model"], strict=False)
 
     return model
