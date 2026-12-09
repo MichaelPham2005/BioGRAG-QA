@@ -112,8 +112,9 @@ def main(args):
             print(f'Early stop at epoch {epoch}')
             break
 
-    torch.cuda.empty_cache()
-    torch.cuda.reset_max_memory_allocated()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
 
     # Step 5. Evaluating
     model = _reload_best_model(model, args)
@@ -140,6 +141,7 @@ if __name__ == "__main__":
     args = parse_args_llama()
 
     main(args)
-    torch.cuda.empty_cache()
-    torch.cuda.reset_max_memory_allocated()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
     gc.collect()

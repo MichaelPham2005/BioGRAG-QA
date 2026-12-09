@@ -2,7 +2,10 @@ import os
 import torch
 import pandas as pd
 from torch.utils.data import Dataset
-import datasets
+try:
+    import datasets
+except ImportError:
+    datasets = None
 from tqdm import tqdm
 from src.utils.graph_retrieval import retrive_on_graphs
 from torch_geometric.data.data import Data

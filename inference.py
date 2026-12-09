@@ -61,6 +61,7 @@ if __name__ == "__main__":
     args = parse_args_llama()
 
     main(args)
-    torch.cuda.empty_cache()
-    torch.cuda.reset_max_memory_allocated()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
     gc.collect()

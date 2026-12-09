@@ -1,6 +1,5 @@
 import contextlib
 import torch
-from torch.cuda.amp import autocast as autocast
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from peft import (
     LoraConfig,
@@ -63,7 +62,13 @@ def load_backbone_llm(args):
             param.requires_grad = False
     else:
         print("Training LLAMA with LORA!")
-        model = prepare_model_for_kbit_training(model)
+        try:
+            model = prepare_model_for_kbit_training(
+                model,
+                gradient_checkpointing_kwargs={"use_reentrant": False},
+            )
+        except TypeError:
+            model = prepare_model_for_kbit_training(model)
         config = LoraConfig(
             r=8,
             lora_alpha=16,
@@ -99,7 +104,7 @@ class LLM(torch.nn.Module):
     def maybe_autocast(self, dtype=None):
         enable_autocast = self.device != torch.device("cpu")
         if enable_autocast:
-            return torch.cuda.amp.autocast(dtype=dtype or select_autocast_dtype())
+            return torch.amp.autocast("cuda", dtype=dtype or select_autocast_dtype())
         else:
             return contextlib.nullcontext()
 
@@ -190,6 +195,7 @@ class LLM(torch.nn.Module):
                 inputs_embeds=inputs_embeds,
                 max_new_tokens=self.max_new_tokens,
                 attention_mask=attention_mask,
+                pad_token_id=self.tokenizer.pad_token_id,
                 # do_sample=True,
                 use_cache=True  # IMPORTANT!
             )

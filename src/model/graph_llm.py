@@ -1,10 +1,26 @@
+from __future__ import annotations
+
 import contextlib
 import torch
 import torch.nn as nn
-from torch.cuda.amp import autocast as autocast
-from torch_scatter import scatter
 from src.model.gnn import load_gnn_model
 from src.model.llm import load_backbone_llm, select_autocast_dtype
+
+try:
+    from torch_geometric.utils import scatter as _pyg_scatter
+except ImportError:
+    _pyg_scatter = None
+
+
+def scatter_mean(src: torch.Tensor, index: torch.Tensor, dim_size: int | None = None) -> torch.Tensor:
+    if _pyg_scatter is not None:
+        return _pyg_scatter(src, index, dim=0, dim_size=dim_size, reduce="mean")
+    size = int(index.max().item()) + 1 if dim_size is None else dim_size
+    out = src.new_zeros((size, src.size(-1)))
+    counts = src.new_zeros((size, 1))
+    out.index_add_(0, index, src)
+    counts.index_add_(0, index, src.new_ones((src.size(0), 1)))
+    return out / counts.clamp(min=1.0)
 
 BOS = '<s>[INST]'
 EOS_USER = '[/INST]'
@@ -53,7 +69,7 @@ class GraphLLM(torch.nn.Module):
         enable_autocast = self.device != torch.device("cpu")
 
         if enable_autocast:
-            return torch.cuda.amp.autocast(dtype=dtype or select_autocast_dtype())
+            return torch.amp.autocast("cuda", dtype=dtype or select_autocast_dtype())
         else:
             return contextlib.nullcontext()
 
@@ -67,7 +83,8 @@ class GraphLLM(torch.nn.Module):
                                          graphs.question_edge)
 
         # mean pooling
-        g_embeds = scatter(n_embeds, graphs.batch, dim=0, reduce='mean')
+        num_graphs = getattr(graphs, "num_graphs", None)
+        g_embeds = scatter_mean(n_embeds, graphs.batch, dim_size=num_graphs)
 
         return g_embeds
 
@@ -168,6 +185,7 @@ class GraphLLM(torch.nn.Module):
                 inputs_embeds=inputs_embeds,
                 max_new_tokens=self.max_new_tokens,
                 attention_mask=attention_mask,
+                pad_token_id=self.tokenizer.pad_token_id,
                 # do_sample=True,
                 use_cache=True  # IMPORTANT!
             )
