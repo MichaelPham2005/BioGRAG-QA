@@ -35,8 +35,12 @@ def load_backbone_llm(args):
     tokenizer.padding_side = 'left'
 
     model_kwargs = {"low_cpu_mem_usage": True, "revision": revision}
+    attention = getattr(args, "attn_implementation", "auto")
+    if attention != "auto":
+        model_kwargs["attn_implementation"] = attention
     use_4bit = str(getattr(args, "load_in_4bit", "False")).lower() == "true"
     if use_4bit and n_gpus > 0:
+        model_kwargs["torch_dtype"] = select_autocast_dtype()
         model_kwargs["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_quant_type="nf4",

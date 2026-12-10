@@ -28,6 +28,8 @@ def parse_args_llama():
     parser.add_argument("--llm_model_name", type=str, default='7b')
     parser.add_argument("--llm_model_path", type=str, default='')
     parser.add_argument("--llm_revision", type=str, default='main')
+    parser.add_argument("--attn_implementation", choices=["auto", "eager", "sdpa"], default="auto")
+    parser.add_argument("--tf32", choices=["True", "False"], default="False")
     parser.add_argument("--llm_frozen", type=str, default='True')
     parser.add_argument("--load_in_4bit", type=str, default='False')
     parser.add_argument("--llm_num_virtual_tokens", type=int, default=10)

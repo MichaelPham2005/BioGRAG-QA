@@ -19,6 +19,17 @@ QAGNN_URL = "https://nlp.stanford.edu/projects/myasu/QAGNN/data_preprocessed_bio
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
 
 
+def gpu_profile(gpu_names):
+    """Conservative starting points, not measured maximum batch sizes."""
+    l4 = len(gpu_names) == 1 and re.search(r"\bL4\b", gpu_names[0], re.IGNORECASE) is not None
+    return {
+        "name": "l4" if l4 else "standard",
+        "batch_size": 2 if l4 else 1, "grad_steps": 2 if l4 else 4,
+        "eval_batch_size": 2 if l4 else 1, "embedding_batch_size": 16 if l4 else 8,
+        "attn_implementation": "sdpa" if l4 else "auto", "tf32": l4,
+    }
+
+
 def checksum(path, algorithm="sha256"):
     value = hashlib.new(algorithm)
     with Path(path).open("rb") as handle:

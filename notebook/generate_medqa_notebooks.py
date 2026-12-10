@@ -30,7 +30,7 @@ def notebook(platform):
             **10,178 train / 1,272 validation / 1,273 test**. All four option graphs are unioned,
             never selected using the correct answer.
 
-            Start with `SMOKE_TEST=True`. Use an NVIDIA T4 or newer GPU and enable Internet.
+            Start with `SMOKE_TEST=True`. Use an NVIDIA L4 (or T4+) GPU and enable Internet.
             This notebook keeps platform CUDA PyTorch and uses 4-bit Llama-2 + LoRA.
             Set secrets `HF_TOKEN`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`,
             `GDRIVE_REFRESH_TOKEN`; grant notebook access. Accept the Llama-2 license first.
@@ -126,12 +126,18 @@ def notebook(platform):
             Use a stable `RUN_OWNER` for collaborators or a new experiment. Changing saved settings
             stops rather than silently resuming a different run. `USE_DRIVE=False` disables all
             remote restore/backup explicitly. GPU training has not been run by the generator.
+            A single detected L4 uses batch **2**, accumulation **2** (still 4 examples/update),
+            evaluation batch **2**, encoder batch **16**, BF16 compute, SDPA attention and TF32.
+            Other GPU layouts retain conservative batch 1 / accumulation 4 / encoder batch 8.
+            These are unbenchmarked starting points, not a guarantee of fitting every graph.
+            The overrides below are explicit: if a long/large example OOMs, lower the batch and
+            increase accumulation to preserve effective batch 4; start a new run for changed settings.
         """),
         cell("code", f"""
             {secrets_import.replace(chr(10), chr(10) + '            ')}
             from huggingface_hub import HfApi, hf_hub_download
             from src.utils.medqa_notebook import (connect_drive, resolve_folder, ensure_folder,
-                                                  DriveFolder, checksum)
+                                                  DriveFolder, checksum, gpu_profile)
 
             def get_secret(name):
                 value = os.environ.get(name) or platform_secret(name)
@@ -150,13 +156,25 @@ def notebook(platform):
             PREPROCESSING_ROOT_ID = None
             DOWNSTREAM_ROOT_ID = None
             LOCAL_QAGNN_ARCHIVE = None  # e.g. /kaggle/input/your-data/data_preprocessed_biomed.zip
-            EMBEDDING_BATCH_SIZE = 8  # Lower if encoder preprocessing runs out of GPU memory.
+            GPU_NAMES = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
+            GPU_PROFILE = gpu_profile(GPU_NAMES)
+            BATCH_SIZE = GPU_PROFILE["batch_size"]
+            GRAD_STEPS = GPU_PROFILE["grad_steps"]
+            EVAL_BATCH_SIZE = GPU_PROFILE["eval_batch_size"]
+            EMBEDDING_BATCH_SIZE = GPU_PROFILE["embedding_batch_size"]
+            ATTENTION = GPU_PROFILE["attn_implementation"]
+            TF32 = GPU_PROFILE["tf32"]
+            # Override above values here only before creating/resuming a run.
+            if min(BATCH_SIZE, GRAD_STEPS, EVAL_BATCH_SIZE, EMBEDDING_BATCH_SIZE) < 1:
+                raise ValueError("Batch and accumulation settings must be positive.")
+            print("Detected GPU profile:", GPU_PROFILE, "| GPUs:", GPU_NAMES)
             TOPK, K, TOPK_ENTITY = 20, 2, 10
             import re
             if MEDQA_MODE not in ("full", "2hop") or not re.fullmatch(r"[A-Za-z0-9_-]*", RUN_OWNER):
                 raise ValueError("Invalid graph mode or RUN_OWNER.")
             PROFILE = f"v2_{{'smoke50' if SMOKE_TEST else 'full'}}_{{MEDQA_MODE}}_b{{EMBEDDING_BATCH_SIZE}}_t{{TOPK}}_k{{K}}_e{{TOPK_ENTITY}}"
-            RUN_NAME = PROFILE + "_llama2_qlora_seed3" + ("_" + RUN_OWNER if RUN_OWNER else "")
+            RUN_NAME = (PROFILE + f"_llama2_qlora_seed3_{{GPU_PROFILE['name']}}_b{{BATCH_SIZE}}_a{{GRAD_STEPS}}"
+                        + ("_" + RUN_OWNER if RUN_OWNER else ""))
             LOCAL_MEDQA = ROOT / "output" / "medqa-prepared" / PROFILE
             LOCAL_OUT = ROOT / "output" / "medqa-runs" / RUN_NAME
             OUT_SUBDIR = LOCAL_OUT / "medqa_usmle"
@@ -175,7 +193,21 @@ def notebook(platform):
                 print("Drive disabled: outputs are local only.")
         """),
         cell("markdown", """
-            ## 3. Restore or build a complete, verified dataset
+            ## 3. Union-size preflight BEFORE embedding or retrieval
+
+            Run this cell and inspect the tables **before proceeding to 3b**.
+            It measures one union graph **per question**, not a union across the whole dataset.
+            Raw-data analysis scans all questions even in smoke mode. A restored smoke snapshot
+            only permits smoke statistics; that limitation is printed. No encoder is loaded here.
+            Min/median/mean/p95/**p99**/max nodes and directed relation edges are reported separately
+            by split, together with connectivity and an explicitly labelled FP32 tensor-storage estimate.
+
+            Start with `full` if the train/validation size and token tails are manageable.
+            Do not choose from node count alone: graph density, sequence lengths, RAM and peak VRAM
+            all matter. Existing `2hop` concatenates ego-graphs and can duplicate shared nodes/edges;
+            it is **not guaranteed to shrink** a graph or enforce a fixed node budget.
+            To change mode, edit `MEDQA_MODE` in section 2 and rerun sections 2 and 3;
+            raw data is reused and embeddings/retrieval have not started yet.
 
             Completion requires `prepared.json` plus every checksummed artifact. Directory existence
             alone is not success. Incomplete/old caches are never overwritten: inspect them and choose
@@ -187,8 +219,13 @@ def notebook(platform):
             from src.dataset.preprocess.medqa_usmle import (resolve_qagnn_data_dir, validate_prepared,
                                                           EXPECTED_SPLITS, source_config)
             from src.dataset.medqa_usmle import MedQAUSMLEDataset
+            from src.utils.medqa_statistics import union_statistics
+            from src.utils.medqa_notebook import atomic_json
+            import pandas as pd
+            from IPython.display import display
 
             ARCHIVE = BASE / "medqa-cache" / ("prepared_" + PROFILE + ".tar.gz")
+            raw = None
             if not (LOCAL_MEDQA / "prepared.json").exists():
                 if LOCAL_MEDQA.exists() and any(LOCAL_MEDQA.iterdir()):
                     raise RuntimeError("Incomplete local cache; inspect it and choose a fresh LOCAL_MEDQA.")
@@ -196,18 +233,54 @@ def notebook(platform):
                 if restored or ARCHIVE.exists():
                     restore_snapshot(ARCHIVE, LOCAL_MEDQA)
                 else:
-                    raw = obtain_raw(BASE / "medqa-cache/data_preprocessed_biomed.zip",
-                                     BASE / "medqa-raw", LOCAL_QAGNN_ARCHIVE, prep_drive)
-                    raw = resolve_qagnn_data_dir(str(raw))
-                    revision = HfApi().model_info("sentence-transformers/all-roberta-large-v1").sha
-                    command = [sys.executable, "-u", "-m", "src.dataset.preprocess.medqa_usmle",
-                               "--qagnn_data_dir", str(raw), "--out_dir", str(LOCAL_MEDQA),
-                               "--mode", MEDQA_MODE, "--embedding_batch_size", str(EMBEDDING_BATCH_SIZE),
-                               "--embedding_revision", revision, "--topk", str(TOPK), "--k", str(K),
-                               "--topk_entity", str(TOPK_ENTITY)]
-                    if SMOKE_TEST:
-                        command += ["--limit_per_split", "50"]
-                    subprocess.run(command, check=True)
+                    raw_directory = BASE / "medqa-raw"
+                    if not raw_directory.exists() or not any(raw_directory.iterdir()):
+                        obtain_raw(BASE / "medqa-cache/data_preprocessed_biomed.zip",
+                                   raw_directory, LOCAL_QAGNN_ARCHIVE, prep_drive)
+                    raw = resolve_qagnn_data_dir(str(raw_directory))
+            if raw is not None:
+                union_report, union_rows = union_statistics(raw, source="raw")
+            else:
+                validate_prepared(LOCAL_MEDQA)
+                union_report, union_rows = union_statistics(LOCAL_MEDQA, source="prepared")
+            print("MEASURED SCOPE:", union_report["scope"])
+            display(pd.DataFrame([
+                {"split": name, "count": item["count"], "measure": measure, **values}
+                for name, item in union_report["splits"].items()
+                for measure, values in item["distributions"].items()
+            ]))
+            print("Largest TRAIN/VALIDATION unions (not an automatic pruning rule):")
+            display(union_rows[union_rows.split.isin(["train", "val"])].nlargest(10, "nodes"))
+            print("FP32 graph tensor estimate, not peak VRAM:", {
+                name: round(item["estimated_fp32_graph_bytes_total"] / 2**30, 3)
+                for name, item in union_report["splits"].items()
+            }, "GiB per split")
+            atomic_json(union_report, OUT_SUBDIR / "union-statistics.json")
+            union_rows.to_csv(OUT_SUBDIR / "union-statistics.csv", index=False)
+            if run_drive:
+                for name in ("union-statistics.json", "union-statistics.csv"):
+                    run_drive.upload(OUT_SUBDIR / name)
+        """),
+        cell("markdown", """
+            ## 3b. Build embeddings and the selected graph representation
+
+            Proceed after inspecting the union-size preflight. Existing completed snapshots skip
+            embedding. Fresh runs use the graph mode chosen in section 2 and separate cache paths.
+            `full` keeps all source union nodes; it does not ensure the full CSV fits the text budget.
+        """),
+        cell("code", """
+            if not (LOCAL_MEDQA / "prepared.json").exists():
+                if raw is None:
+                    raise RuntimeError("Run the union-size preflight first.")
+                revision = HfApi().model_info("sentence-transformers/all-roberta-large-v1").sha
+                command = [sys.executable, "-u", "-m", "src.dataset.preprocess.medqa_usmle",
+                           "--qagnn_data_dir", str(raw), "--out_dir", str(LOCAL_MEDQA),
+                           "--mode", MEDQA_MODE, "--embedding_batch_size", str(EMBEDDING_BATCH_SIZE),
+                           "--embedding_revision", revision, "--topk", str(TOPK), "--k", str(K),
+                           "--topk_entity", str(TOPK_ENTITY)]
+                if SMOKE_TEST:
+                    command += ["--limit_per_split", "50"]
+                subprocess.run(command, check=True)
             metadata = validate_prepared(LOCAL_MEDQA)
             expected = {"mode": MEDQA_MODE, "limit_per_split": 50 if SMOKE_TEST else None,
                         "embedding_batch_size": EMBEDDING_BATCH_SIZE, "topk": TOPK, "k": K,
@@ -227,7 +300,7 @@ def notebook(platform):
             print("First graph:", sample["graph"], "| answer:", sample["label"])
         """),
         cell("markdown", """
-            ## 3a. Observed dataset and graph statistics
+            ## 3c. Observed dataset and model-input graph statistics
 
             This scans **all rows of the selected profile**, not an arbitrary sample.
             It reports answer balance, a 25% uniform-random reference, a majority label learned
@@ -286,8 +359,12 @@ def notebook(platform):
             Prints the actual resolved settings, including inherited GNN/optimizer defaults.
             These are starting settings, **not MedQA-tuned hyperparameters**: Llama-2-7b-chat,
             4-bit NF4 + LoRA (rank 8, alpha 16, dropout .05, q/v projections); GAT/projector train too.
-            AdamW LR 1e-5, weight decay .05, batch 1 x accumulation 4, 1 smoke / 3 full epochs,
+            AdamW LR 1e-5, weight decay .05, effective batch 4, 1 smoke / 3 full epochs,
             warmup 1 epoch, validation-loss checkpoint selection, seed 3.
+            L4 uses batch 2 x accumulation 2; 4-bit BF16 compute and SDPA reduce LLM memory pressure.
+            TF32 is enabled in the **training subprocess** for FP32 matrix multiplications.
+            Gradient checkpointing remains enabled by the existing QLoRA preparation.
+            Learning rate, GNN dimensions and text budgets are not increased automatically.
 
             Checks every selected question/target, not just the first 200. Displays min/median/
             mean/p95/max token lengths, retained-description fractions and SBERT query truncation.
@@ -309,9 +386,10 @@ def notebook(platform):
                 "dataset": "medqa_usmle", "medqa_mode": MEDQA_MODE, "medqa_path": str(LOCAL_MEDQA),
                 "model_name": "graph_llm", "llm_model_name": "7b_chat", "llm_frozen": "False",
                 "load_in_4bit": "True", "num_epochs": 1 if SMOKE_TEST else 3,
-                "batch_size": 1, "grad_steps": 4, "eval_batch_size": 1,
+                "batch_size": BATCH_SIZE, "grad_steps": GRAD_STEPS, "eval_batch_size": EVAL_BATCH_SIZE,
+                "attn_implementation": ATTENTION, "tf32": str(TF32),
                 "lr": 1e-5, "max_txt_len": 1536, "max_new_tokens": 16, "seed": 3,
-                "wandb_mode": "disabled", "resume": str(RESUME), "save_every_steps": 24,
+                "wandb_mode": "disabled", "resume": str(RESUME), "save_every_steps": 24 * GRAD_STEPS // 4,
                 "output_dir": str(LOCAL_OUT), "llm_revision": MODEL_REVISION,
             }
             original_argv = sys.argv
@@ -351,7 +429,7 @@ def notebook(platform):
             token_rows.to_csv(OUT_SUBDIR / "token-statistics.csv", index=False)
             atomic_json(report, OUT_SUBDIR / "token-report.json")
             atomic_json({"code_commit": CODE_COMMIT, "torch": torch.__version__,
-                         "gpus": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]},
+                         "gpus": GPU_NAMES, "gpu_profile": GPU_PROFILE},
                         OUT_SUBDIR / "runtime.json")
             if run_drive:
                 for name in ("token-report.json", "token-statistics.csv", "runtime.json"):
@@ -366,8 +444,10 @@ def notebook(platform):
 
             Drive sync runs on a timer even when training emits no logs. Each atomic checkpoint
             is copied before transfer and verified against Drive MD5/size. Resume includes optimizer
-            and RNG state. `grad_steps=4` accumulates four microbatches per optimizer update;
+            and RNG state. L4 accumulates two microbatches of two examples per optimizer update;
             mid-epoch saves occur only at completed accumulation boundaries.
+            L4 saves every 12 microbatches (24 examples), maintaining the previous example cadence.
+            If OOM occurs, lower batches explicitly; no silent automatic retries change your experiment.
             Graceful completion/failure performs a final sync; a hard runtime kill
             can still lose work since the last successful sync. Re-run with unchanged settings.
         """),

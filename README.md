@@ -92,12 +92,12 @@ instead preserve the local GRAG backbone:
 |---|---|
 | Graph granularity | One sample per question; union all four upstream choice graphs; `full` by default |
 | Optional retrieval | `2hop`: 2-hop ego-graphs, top 20, up to 10 node/edge text entries per ego; not a 20-node cap |
-| Text encoder | `sentence-transformers/all-roberta-large-v1`, 1,024 dimensions, batch 8 |
+| Text encoder | `sentence-transformers/all-roberta-large-v1`, 1,024 dimensions; batch 16 on one L4, otherwise 8 |
 | Graph encoder | GAT, 4 layers, 4 heads, hidden width 1,024, dropout 0; mean pool and trainable projector |
 | LLM | Llama-2-7b-chat; 4-bit NF4 with double quantization |
 | LoRA | Rank 8, alpha 16, dropout .05, q/v projections; GAT/projector also train |
 | Optimizer | AdamW, LR 1e-5, weight decay .05, betas (.9, .95); gradient clipping .1 |
-| Schedule | Microbatch 1, accumulation 4, evaluation batch 1; 1 smoke / 3 full epochs, warmup 1 epoch, seed 3 |
+| Schedule | One L4: microbatch 2, accumulation 2, evaluation batch 2; otherwise 1/4/1. Effective batch 4; 1 smoke / 3 full epochs, warmup 1 epoch, seed 3 |
 | Text budgets | Graph description prefix 1,536 LLM tokens; generation up to 16 tokens; question/options not deliberately truncated |
 | Selection/evaluation | Best validation loss; generated A-D accuracy, macro-F1, invalid counts and confusion matrix on held-out test |
 
@@ -111,8 +111,53 @@ The inherited GAT constructs `GATConv` without `edge_dim`, so supplied relation 
 do **not** enter its attention; relation text still enters retrieval and hard prompts.
 Changing this would be a separate architecture experiment, not a cosmetic adapter change.
 
+### L4 configuration and choosing full vs 2-hop
+
+Both notebooks detect a single NVIDIA L4 and use a conservative **starting** profile:
+training batch **2**, accumulation **2**, evaluation batch **2**, encoder batch **16**.
+The effective training batch remains **4**, so the learning rate remains `1e-5`.
+The 4-bit LLM uses BF16 compute/non-quantized loading dtype on supported GPUs.
+The L4 profile explicitly requests native PyTorch **SDPA** attention, retains QLoRA gradient
+checkpointing, and passes `--tf32 True` into the actual training subprocess for FP32
+matrix multiplication acceleration. No extra FlashAttention package is needed.
+The GNN size, model, number of epochs and text budgets are unchanged.
+L4 checkpoints are written every **12 microbatches / 24 examples** by default,
+preserving the earlier example-based save cadence.
+
+These settings have **not** been benchmarked on an L4; maximum feasible batch size depends
+on the graph and token-length tails. Other GPU layouts keep conservative defaults.
+Batch/profile overrides are visible in section 2. If OOM occurs, lower batches explicitly
+(e.g. train 1 / accumulation 4 and eval 1) and choose a new run rather than silently
+changing an existing experiment. Run names include the GPU profile and train batch/
+accumulation; run signatures also guard attention and TF32 changes. Hardware detection
+does not imply measured speedup or a VRAM-fit guarantee.
+
+There is **one union graph per question**, not one union across the dataset.
+Exact node/edge distributions of the real archive are not available locally.
+Notebook section **3** now measures those sizes **before any embedding or retrieval**:
+raw input scans all source questions even with `SMOKE_TEST=True`, while a restored
+snapshot reports only the cached rows and explicitly labels the smoke limitation.
+The scan runs on CPU and still must deserialize one trusted adjacency split at a time.
+It preserves the adapter's exact concept/triple deduplication semantics.
+It reports min/median/mean/p95/**p99**/max nodes/edges, choice-to-union node duplication
+(raw input only), connectivity, description characters and an FP32 graph-tensor estimate.
+The estimate includes 1,024-dimensional node, relation and repeated question features,
+edge indices, and fallback self-loops; it excludes activations, optimizer state and LLM weights.
+
+Inspect train/validation size tails before continuing to section **3b**. Keep `full`
+as the initial baseline if graph and token budgets are manageable; additional retrieval
+can remove useful evidence from already-extracted upstream graphs. Do not select solely
+from node count: density, description truncation, CPU RAM and measured GPU memory matter.
+The current `2hop` implementation concatenates ego-graphs, so overlapping neighborhoods
+can **increase** model-input size; it is not a guaranteed size-reduction or fixed-node-budget
+mechanism. Compare source vs active statistics and validation results before choosing it.
+Change `MEDQA_MODE` in section 2 and rerun sections 2-3 to select a separate preprocessing
+profile. Valid raw inputs are reused rather than extracted over a non-empty directory.
+
 Both notebooks now include:
 
+- **Pre-embedding union sizes:** `union-statistics.json` and `union-statistics.csv`,
+  including the measured scope and estimated graph-tensor storage.
 - **Dataset/graph statistics:** per-split answer balance and train-majority/uniform-random
   references; min/median/mean/p95/max nodes/edges, weak components, isolated nodes, largest
   component fraction, parallel edges, self-loops, relation frequencies and tensor-storage bytes.
@@ -165,7 +210,7 @@ a raw download. LLM and encoder revisions are pinned by the generated workflow.
 The token preflight checks every selected sample: description truncation is reported,
 while question/target/context overflow stops.
 
-Training uses real gradient accumulation (`grad_steps=4` by default in the notebooks),
+Training uses real gradient accumulation (`grad_steps=2` on one L4, otherwise `4`),
 including the final partial window. Checkpoints are saved at completed accumulation
 boundaries and resume optimizer/RNG state; incompatible optimizer restoration fails
 instead of silently starting fresh. A run manifest prevents resuming against changed

@@ -26,9 +26,9 @@ from src.utils.graph_retrieval import retrive_on_graphs
 from src.utils.lm_modeling import sber_text2embedding
 from src.utils.medqa_notebook import (
     DriveFolder, atomic_json, initialize_run, obtain_raw, restore_snapshot,
-    run_training, write_snapshot,
+    run_training, write_snapshot, gpu_profile,
 )
-from src.utils.medqa_statistics import dataset_statistics, graph_topology, token_statistics
+from src.utils.medqa_statistics import dataset_statistics, graph_topology, token_statistics, union_statistics
 
 
 def entry(concepts=(0, 1), edges=((0, 1), (2, 1))):
@@ -147,6 +147,136 @@ class MedQATests(unittest.TestCase):
         self.assertEqual(report["conflicting_label_question_groups"], 1)
         self.assertEqual(rows.iloc[0].graph_tensor_bytes, 2 * 2 * 8 + (2 + 2 + 2 + 2) * 1024 * 4)
         json.dumps(report, allow_nan=False)
+
+    def test_raw_union_preflight_measures_deduplicated_graphs_without_an_encoder(self):
+        raw = self.raw()
+        with patch("src.utils.lm_modeling.load_model", side_effect=AssertionError("Must not load an encoder")):
+            report, rows = union_statistics(raw)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows.nodes.tolist(), [2, 2, 2])
+        self.assertEqual(rows.edges.tolist(), [2, 2, 2])
+        self.assertEqual(rows.sum_choice_nodes_before_union.tolist(), [8, 8, 8])
+        self.assertEqual(rows.node_deduplication_fraction.tolist(), [0.75] * 3)
+        self.assertEqual(report["splits"]["train"]["distributions"]["nodes"]["p99"], 2.0)
+        self.assertIn("all raw", report["scope"])
+        self.assertEqual(rows.iloc[0].estimated_fp32_graph_bytes, 2 * (2 + 2) * 1024 * 4 + 2 * 2 * 8)
+        self.assertFalse((raw / "graphs").exists())
+
+    def test_cached_union_preflight_never_loads_embedded_graph_tensors(self):
+        prepared = self.prepared()
+        with patch("torch.load", side_effect=AssertionError("Must not load embeddings")):
+            report, rows = union_statistics(prepared, source="prepared")
+        self.assertEqual(rows.nodes.tolist(), [2, 2, 2])
+        self.assertEqual(report["source"], "prepared")
+        self.assertIn("smoke", report["scope"])
+        self.assertNotIn("node_deduplication_fraction", rows)
+        with self.assertRaisesRegex(ValueError, "source"):
+            union_statistics(prepared, source="wrong")
+
+    def test_raw_union_preflight_rejects_misaligned_choice_graphs(self):
+        raw = self.raw()
+        with (raw / "medqa_usmle/graph/train.graph.adj.pk").open("wb") as handle:
+            pickle.dump([entry()], handle)
+        with self.assertRaisesRegex(ValueError, "alignment"):
+            union_statistics(raw)
+
+    def test_notebook_raw_preflight_runs_before_creating_an_embedding_cache(self):
+        from notebook.generate_medqa_notebooks import notebook
+
+        self.raw().rename(self.root / "medqa-raw")
+        output = self.root / "run"
+        output.mkdir()
+        prepared = self.root / "not-yet-prepared"
+        namespace = {
+            "BASE": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
+            "LOCAL_QAGNN_ARCHIVE": None, "prep_drive": None, "run_drive": None,
+            "OUT_SUBDIR": output,
+        }
+        source = next("".join(cell["source"]) for cell in notebook("colab")["cells"]
+                      if cell["cell_type"] == "code" and "union_report, union_rows =" in "".join(cell["source"]))
+        with patch("IPython.display.display"), \
+                patch("subprocess.run", side_effect=AssertionError("Must not embed yet")):
+            exec(compile(source, "raw-preflight-cell", "exec"), namespace)
+        self.assertFalse(prepared.exists())
+        self.assertEqual(json.loads((output / "union-statistics.json").read_text())["source"], "raw")
+        self.assertEqual(len(pd.read_csv(output / "union-statistics.csv")), 3)
+
+    def test_notebook_cached_preflight_does_not_download_raw_data(self):
+        from notebook.generate_medqa_notebooks import notebook
+
+        prepared = self.prepared()
+        output = self.root / "run"
+        output.mkdir()
+        namespace = {
+            "BASE": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
+            "LOCAL_QAGNN_ARCHIVE": None, "prep_drive": None, "run_drive": None,
+            "OUT_SUBDIR": output,
+        }
+        source = next("".join(cell["source"]) for cell in notebook("colab")["cells"]
+                      if cell["cell_type"] == "code" and "union_report, union_rows =" in "".join(cell["source"]))
+        with patch("IPython.display.display"), \
+                patch("src.utils.medqa_notebook.obtain_raw", side_effect=AssertionError("Use cached CSVs")), \
+                patch("torch.load", side_effect=AssertionError("No embedded tensors needed")):
+            exec(compile(source, "cached-preflight-cell", "exec"), namespace)
+        self.assertEqual(json.loads((output / "union-statistics.json").read_text())["source"], "prepared")
+
+    def test_l4_profile_increases_batches_without_increasing_effective_batch(self):
+        profile = gpu_profile(["NVIDIA L4"])
+        self.assertGreater(profile["batch_size"], gpu_profile(["Tesla T4"])["batch_size"])
+        self.assertEqual(profile["batch_size"] * profile["grad_steps"], 4)
+        self.assertEqual(profile["eval_batch_size"], 2)
+        self.assertEqual(profile["embedding_batch_size"], 16)
+        self.assertEqual(profile["attn_implementation"], "sdpa")
+        self.assertTrue(profile["tf32"])
+        for names in (["NVIDIA L40"], ["Tesla T4", "Tesla T4"], ["NVIDIA L4", "NVIDIA L4"]):
+            self.assertEqual(gpu_profile(names)["name"], "standard")
+
+    def test_l4_loader_uses_sdpa_and_bfloat16_for_4bit_compute(self):
+        from types import SimpleNamespace
+        from src.model.llm import load_backbone_llm
+        args = SimpleNamespace(
+            llm_model_path="test-model", llm_revision="pinned", load_in_4bit="True",
+            llm_frozen="False", attn_implementation="sdpa",
+        )
+        with patch("src.model.llm.torch.cuda.device_count", return_value=1), \
+                patch("src.model.llm.torch.cuda.is_available", return_value=True), \
+                patch("src.model.llm.torch.cuda.get_device_capability", return_value=(8, 9)), \
+                patch("src.model.llm.AutoTokenizer.from_pretrained"), \
+                patch("src.model.llm.AutoModelForCausalLM.from_pretrained") as load, \
+                patch("src.model.llm.BitsAndBytesConfig") as quantization, \
+                patch("src.model.llm.prepare_model_for_kbit_training") as prepare, \
+                patch("src.model.llm.get_peft_model"):
+            load_backbone_llm(args)
+        self.assertEqual(load.call_args.kwargs["attn_implementation"], "sdpa")
+        self.assertEqual(load.call_args.kwargs["torch_dtype"], torch.bfloat16)
+        self.assertEqual(quantization.call_args.kwargs["bnb_4bit_compute_dtype"], torch.bfloat16)
+        self.assertEqual(prepare.call_args.kwargs["gradient_checkpointing_kwargs"], {"use_reentrant": False})
+
+    def test_training_applies_tf32_before_loading_data_and_rejects_unsupported_gpus(self):
+        import train
+        from types import SimpleNamespace
+        from src.utils.config import parse_args_llama
+
+        class StopBeforeLoadingData(Exception):
+            pass
+
+        with patch.object(sys, "argv", ["train.py", "--dataset", "medqa_usmle", "--tf32", "True"]):
+            args = parse_args_llama()
+        with patch.object(train, "wandb"), patch.object(train, "seed_everything"), \
+                patch("train.torch.cuda.is_available", return_value=True), \
+                patch("train.torch.cuda.get_device_capability", return_value=(8, 9)), \
+                patch.object(torch.backends.cuda, "matmul", SimpleNamespace(allow_tf32=False)), \
+                patch.object(torch.backends, "cudnn", SimpleNamespace(allow_tf32=False)), \
+                patch.dict(train.load_dataset, {"medqa_usmle": Mock(side_effect=StopBeforeLoadingData)}):
+            with self.assertRaises(StopBeforeLoadingData):
+                train.main(args)
+            self.assertTrue(torch.backends.cuda.matmul.allow_tf32)
+            self.assertTrue(torch.backends.cudnn.allow_tf32)
+        with patch.object(train, "wandb"), patch.object(train, "seed_everything"), \
+                patch("train.torch.cuda.is_available", return_value=True), \
+                patch("train.torch.cuda.get_device_capability", return_value=(7, 5)):
+            with self.assertRaisesRegex(ValueError, "Ampere"):
+                train.main(args)
 
     def test_statistics_distinguish_edgeless_source_from_synthetic_model_loops(self):
         prepared = self.prepared()
@@ -409,10 +539,18 @@ class MedQATests(unittest.TestCase):
             for i, cell in enumerate(generated["cells"]):
                 if cell["cell_type"] == "code":
                     ast.parse("".join(cell["source"]), filename=f"{platform}:cell{i}")
-        with patch.object(sys, "argv", ["train.py", "--medqa_path", "/relocated", "--llm_revision", "pinned"]):
+            preflight_index = next(i for i, cell in enumerate(generated["cells"])
+                                   if cell["cell_type"] == "code" and "union_report, union_rows =" in "".join(cell["source"]))
+            embedding_index = next(i for i, cell in enumerate(generated["cells"])
+                                  if cell["cell_type"] == "code" and 'command = [sys.executable, "-u", "-m"' in "".join(cell["source"]))
+            self.assertLess(preflight_index, embedding_index)
+        with patch.object(sys, "argv", ["train.py", "--medqa_path", "/relocated", "--llm_revision", "pinned",
+                                       "--attn_implementation", "sdpa", "--tf32", "True"]):
             args = parse_args_llama()
         self.assertEqual(args.medqa_path, "/relocated")
         self.assertEqual(args.llm_revision, "pinned")
+        self.assertEqual(args.attn_implementation, "sdpa")
+        self.assertEqual(args.tf32, "True")
 
 
 if __name__ == "__main__":

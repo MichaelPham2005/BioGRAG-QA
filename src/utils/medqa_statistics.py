@@ -2,6 +2,9 @@
 
 from collections import Counter, defaultdict
 from itertools import combinations
+import json
+from pathlib import Path
+import pickle
 
 import networkx as nx
 import numpy as np
@@ -17,6 +20,7 @@ def distribution(values):
     return {
         "min": float(values.min()), "median": float(np.median(values)),
         "mean": float(values.mean()), "p95": float(np.percentile(values, 95)),
+        "p99": float(np.percentile(values, 99)),
         "max": float(values.max()),
     }
 
@@ -39,6 +43,80 @@ def graph_topology(num_nodes, pairs):
         "self_loop_edges": sum(u == v for u, v in pairs),
         "extra_parallel_edges": len(pairs) - len(set(pairs)),
     }
+
+
+def union_statistics(path, source="raw"):
+    """Measure unions before loading an encoder; raw input scans every source question."""
+    from src.dataset.preprocess.medqa_usmle import (
+        _decode_unioned_question_graph, resolve_qagnn_data_dir,
+    )
+
+    path = Path(path)
+    rows = []
+
+    def append_row(split, index, nodes, edges, choice_nodes=None):
+        sizes = graph_topology(len(nodes), zip(edges.src.tolist(), edges.dst.tolist()))
+        n, e = sizes["nodes"], sizes["edges"]
+        active_edges = e if e else n
+        row = {
+            "split": split, "source_row": index, **sizes,
+            "description_characters": len(nodes.to_csv(index=False) + "\n" + edges.to_csv(index=False)),
+            "estimated_fp32_graph_bytes": 2 * (n + active_edges) * 1024 * 4 + 2 * active_edges * 8,
+        }
+        if choice_nodes is not None:
+            row["sum_choice_nodes_before_union"] = choice_nodes
+            row["node_deduplication_fraction"] = 1 - n / choice_nodes
+        rows.append(row)
+
+    if source == "raw":
+        path = resolve_qagnn_data_dir(str(path))
+        vocab = (path / "ddb/vocab.txt").read_text().splitlines()
+        for original, split in (("train", "train"), ("dev", "val"), ("test", "test")):
+            with (path / f"medqa_usmle/statement/{original}.statement.jsonl").open() as handle:
+                count = sum(1 for line in handle if line.strip())
+            with (path / f"medqa_usmle/graph/{original}.graph.adj.pk").open("rb") as handle:
+                entries = pickle.load(handle)
+            if not count or len(entries) != count * 4:
+                raise ValueError(f"Invalid MedQA {split} statement/choice-graph alignment.")
+            for index in tqdm(range(count), desc=f"Raw union sizes: {split}"):
+                choices = entries[4 * index:4 * index + 4]
+                nodes, edges = _decode_unioned_question_graph(choices, vocab)
+                append_row(split, index, nodes, edges, sum(len(entry["concepts"]) for entry in choices))
+            del entries
+        scope = "all raw questions, including when SMOKE_TEST=True"
+    elif source == "prepared":
+        with (path / "questions.jsonl").open() as handle:
+            records = [json.loads(line) for line in handle]
+        for record in tqdm(records, desc="Cached union sizes"):
+            index = record["id"]
+            append_row(
+                record["split"], index, pd.read_csv(path / f"nodes/{index}.csv"),
+                pd.read_csv(path / f"edges/{index}.csv"),
+            )
+        scope = "all cached questions; a smoke snapshot cannot establish full-dataset sizes"
+    else:
+        raise ValueError("Union size source must be 'raw' or 'prepared'.")
+    frame = pd.DataFrame(rows)
+    if frame.empty or set(frame.split) != {"train", "val", "test"}:
+        raise ValueError("Union statistics require all three non-empty splits.")
+    measures = [name for name in frame.columns if name not in ("split", "source_row")]
+    summary = {
+        split: {
+            "count": len(group),
+            "estimated_fp32_graph_bytes_total": int(group.estimated_fp32_graph_bytes.sum()),
+            "distributions": {name: distribution(group[name]) for name in measures},
+        }
+        for split, group in frame.groupby("split", sort=False)
+    }
+    return {
+        "source": source, "scope": scope, "splits": summary,
+        "interpretation": {
+            "size": "One deduplicated union per question, not one union across the dataset.",
+            "edges": "Directed relation triples before synthetic fallback self-loops.",
+            "memory": "Estimated 1024-D FP32 node/edge/question features and int64 edges; not activation/optimizer memory or peak VRAM.",
+            "decision": "No automatic size threshold. Inspect train/validation size and token tails; 2hop may repeat overlapping ego-graphs rather than shrink the input.",
+        },
+    }, frame
 
 
 def validate_graph(graph, dimension):

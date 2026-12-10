@@ -33,6 +33,11 @@ def main(args):
                mode=wandb_mode)
 
     seed_everything(seed=args.seed)
+    if getattr(args, "tf32", "False") == "True":
+        if not torch.cuda.is_available() or torch.cuda.get_device_capability(0)[0] < 8:
+            raise ValueError("--tf32 True requires an Ampere-or-newer CUDA GPU.")
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
     print(args)
 
     dataset_kwargs = {"mode": args.medqa_mode, "path": args.medqa_path} if args.dataset == "medqa_usmle" else {}
