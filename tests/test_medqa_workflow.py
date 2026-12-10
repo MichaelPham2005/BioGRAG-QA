@@ -122,6 +122,19 @@ class MedQATests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             validate_prepared(restored)
 
+    def test_preprocessing_accepts_medqa_and_legacy_source_directory_flags(self):
+        prepared = self.prepared()
+        for flag in ("--medqa_data_dir", "--qagnn_data_dir"):
+            with self.subTest(flag=flag):
+                result = subprocess.run(
+                    [sys.executable, "-m", "src.dataset.preprocess.medqa_usmle",
+                     flag, str(self.root / "raw"), "--out_dir", str(prepared),
+                     "--mode", "full", "--limit_per_split", "1", "--embedding_batch_size", "8"],
+                    cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Validated existing cache:", result.stdout)
+
     def test_smoke_full_cache_and_stale_files_are_rejected(self):
         prepared = self.prepared()
         config = json.loads((prepared / "prepared.json").read_text())["config"]
@@ -189,7 +202,7 @@ class MedQATests(unittest.TestCase):
         prepared = self.root / "not-yet-prepared"
         namespace = {
             "BASE": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
-            "LOCAL_QAGNN_ARCHIVE": None, "prep_drive": None, "run_drive": None,
+            "LOCAL_MEDQA_ARCHIVE": None, "prep_drive": None, "run_drive": None,
             "OUT_SUBDIR": output,
         }
         source = next("".join(cell["source"]) for cell in notebook("colab")["cells"]
@@ -209,7 +222,7 @@ class MedQATests(unittest.TestCase):
         output.mkdir()
         namespace = {
             "BASE": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
-            "LOCAL_QAGNN_ARCHIVE": None, "prep_drive": None, "run_drive": None,
+            "LOCAL_MEDQA_ARCHIVE": None, "prep_drive": None, "run_drive": None,
             "OUT_SUBDIR": output,
         }
         source = next("".join(cell["source"]) for cell in notebook("colab")["cells"]

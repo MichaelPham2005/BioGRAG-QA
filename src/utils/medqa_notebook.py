@@ -246,7 +246,7 @@ def obtain_raw(archive, destination, local_archive=None, drive=None):
         destination.mkdir(parents=True, exist_ok=True)
         required = sum(item.file_size for item in bundle.infolist())
         if shutil.disk_usage(destination).free < required + 2**30:
-            raise OSError("Insufficient disk space to extract QA-GNN archive.")
+            raise OSError("Insufficient disk space to extract MedQA-USMLE archive.")
         bundle.extractall(destination)
     if drive:
         drive.upload(archive)

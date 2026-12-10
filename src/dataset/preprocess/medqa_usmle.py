@@ -34,7 +34,7 @@ DDB_RELATIONS = [
 
 
 def resolve_qagnn_data_dir(qagnn_data_dir: str | None) -> Path:
-    """Resolve the QA-GNN data directory containing medqa_usmle/ and ddb/."""
+    """Resolve the MedQA-USMLE bundle in QA-GNN format containing medqa_usmle/ and ddb/."""
     candidates = []
     if qagnn_data_dir:
         candidates.append(Path(qagnn_data_dir))
@@ -50,8 +50,8 @@ def resolve_qagnn_data_dir(qagnn_data_dir: str | None) -> Path:
         if (cand / "medqa_usmle").is_dir() and (cand / "ddb").is_dir():
             return cand
     raise FileNotFoundError(
-        "Could not locate QA-GNN data directory containing 'medqa_usmle/' and 'ddb/'. "
-        "Pass --qagnn_data_dir pointing to qagnn/data/."
+        "Could not locate MedQA-USMLE data directory containing 'medqa_usmle/' and 'ddb/'. "
+        "Pass --medqa_data_dir pointing to the extracted biomedical bundle."
     )
 
 
@@ -73,7 +73,7 @@ def format_medqa_question(stem: str, choices: list[dict]) -> str:
 
 
 def _decode_unioned_question_graph(choice_entries: list[dict], vocab: list[str]):
-    """Union the 4 QA-GNN per-choice subgraphs of one question into one deduplicated graph."""
+    """Union the 4 MedQA-USMLE per-choice subgraphs into one deduplicated question graph."""
     n_rel = len(DDB_RELATIONS)
     global_nodes: list[int] = []
     seen_nodes: set[int] = set()
@@ -83,7 +83,7 @@ def _decode_unioned_question_graph(choice_entries: list[dict], vocab: list[str])
     for entry in choice_entries:
         concepts = [int(c) for c in entry["concepts"]]
         if any(gid < 0 or gid >= len(vocab) for gid in concepts):
-            raise ValueError("QA-GNN concept ID is outside the DDB vocabulary.")
+            raise ValueError("MedQA-USMLE graph concept ID is outside the DDB vocabulary.")
         for gid in concepts:
             if gid not in seen_nodes:
                 seen_nodes.add(gid)
@@ -92,7 +92,7 @@ def _decode_unioned_question_graph(choice_entries: list[dict], vocab: list[str])
         n_local = len(concepts)
         coo = entry["adj"].tocoo()
         if coo.shape != (n_rel * n_local, n_local):
-            raise ValueError(f"Invalid QA-GNN adjacency shape: {coo.shape}.")
+            raise ValueError(f"Invalid MedQA-USMLE graph adjacency shape: {coo.shape}.")
         if n_local == 0:
             continue
         for r, c, value in zip(coo.row.tolist(), coo.col.tolist(), coo.data.tolist()):
@@ -107,7 +107,7 @@ def _decode_unioned_question_graph(choice_entries: list[dict], vocab: list[str])
                 raw_edges.append(key)
 
     if not global_nodes:
-        raise ValueError("All four QA-GNN choice graphs are empty; cannot train a graph encoder.")
+        raise ValueError("All four MedQA-USMLE choice graphs are empty; cannot train a graph encoder.")
     gid_to_local = {gid: idx for idx, gid in enumerate(global_nodes)}
     nodes_df = pd.DataFrame(
         [{"node_id": idx, "node_attr": vocab[gid]} for idx, gid in enumerate(global_nodes)],
@@ -182,7 +182,7 @@ def validate_prepared(out_dir, config=None, verify_checksums=True):
 
 
 def step_one(qagnn_data_dir: str | None = None, out_dir: str = DEFAULT_PATH, limit_per_split: int | None = None):
-    """Convert QA-GNN medqa_usmle statements and .adj.pk subgraphs to BioGRAG-QA CSVs and splits."""
+    """Convert MedQA-USMLE statements and upstream .adj.pk subgraphs to GRAG CSVs and splits."""
     data_root = resolve_qagnn_data_dir(qagnn_data_dir)
     if limit_per_split is not None and limit_per_split < 1:
         raise ValueError("limit_per_split must be positive.")
@@ -395,8 +395,10 @@ def step_three_retrieve(out_dir: str = DEFAULT_PATH, topk: int = 20, k: int = 2,
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Preprocess QA-GNN MedQA-USMLE subgraphs for GRAG.")
-    parser.add_argument("--qagnn_data_dir", type=str, default=None, help="Path to qagnn/data containing medqa_usmle/ and ddb/")
+    parser = argparse.ArgumentParser(description="Preprocess MedQA-USMLE subgraphs for GRAG.")
+    parser.add_argument("--medqa_data_dir", "--qagnn_data_dir", dest="medqa_data_dir",
+                        type=str, default=None,
+                        help="Path to the extracted MedQA-USMLE bundle containing medqa_usmle/ and ddb/")
     parser.add_argument("--out_dir", type=str, default=DEFAULT_PATH)
     parser.add_argument("--mode", type=str, default="both", choices=["full", "2hop", "both"])
     parser.add_argument("--limit_per_split", type=int, default=None, help="Optional cap per split for smoke tests")
@@ -407,7 +409,7 @@ if __name__ == "__main__":
     parser.add_argument("--embedding_revision", type=str, default="main")
     args = parser.parse_args()
 
-    data_root = resolve_qagnn_data_dir(args.qagnn_data_dir)
+    data_root = resolve_qagnn_data_dir(args.medqa_data_dir)
     config = source_config(data_root, args.limit_per_split, args.mode, args.embedding_batch_size,
                            args.topk, args.k, args.topk_entity, args.embedding_revision)
     out_path = Path(args.out_dir)
@@ -416,7 +418,7 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if out_path.exists() and any(out_path.iterdir()):
         raise ValueError("Incomplete/legacy MedQA cache; choose a fresh --out_dir instead of overwriting it.")
-    step_one(args.qagnn_data_dir, args.out_dir, args.limit_per_split)
+    step_one(args.medqa_data_dir, args.out_dir, args.limit_per_split)
     records = [json.loads(line) for line in (out_path / "questions.jsonl").read_text().splitlines()]
     counts = {split: sum(r["split"] == split for r in records) for split in ("train", "val", "test")}
     if args.limit_per_split is None and counts != EXPECTED_SPLITS:

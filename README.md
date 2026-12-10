@@ -36,10 +36,12 @@ python train.py --dataset expla_graphs --model_name graph_llm --llm_frozen False
 }
 ```
 
-## QA-GNN MedQA-USMLE on Kaggle / Colab
+## GRAG on MedQA-USMLE on Kaggle / Colab
 
-The `GNN-QA` branch runs **GRAG on QA-GNN's pre-extracted biomedical data**;
-it does not reproduce the QA-GNN model or its published accuracy.
+The `GNN-QA` branch evaluates **GRAG on MedQA-USMLE**, using the four-option
+dataset and pre-extracted biomedical graphs distributed by the QA-GNN repository.
+QA-GNN is an upstream model/data source, not the dataset name or the model evaluated here.
+This workflow does not reproduce the QA-GNN model or its published accuracy.
 The BioGraphletQA provisional MCQ pool is a separate dataset and is not an input to this pipeline.
 
 - [Kaggle notebook](notebook/medqa_usmle_grag_kaggle.ipynb)
@@ -53,7 +55,7 @@ The BioGraphletQA provisional MCQ pool is a separate dataset and is not an input
 link to [data_preprocessed_biomed.zip](https://nlp.stanford.edu/projects/myasu/QAGNN/data_preprocessed_biomed.zip).
 The original notebook's Google Drive download ID could not be verified as this source
 and is no longer used. The Stanford endpoint was unreachable during local validation;
-the notebooks also accept an attached/uploaded official ZIP via `LOCAL_QAGNN_ARCHIVE`.
+the notebooks also accept an attached/uploaded official ZIP via `LOCAL_MEDQA_ARCHIVE`.
 The actual full archive has **not** been downloaded or audited locally.
 
 The [upstream preprocessing notebook](https://github.com/michiyasunaga/qagnn/blob/main/utils_biomed/preprocess_medqa_usmle.ipynb)
@@ -66,7 +68,7 @@ The expected full splits are **10,178 train / 1,272 validation / 1,273 test**;
 smoke runs select **50 per split**. Invalid choice alignment, concept IDs, adjacency
 shapes, empty question graphs, and unexpected full split counts stop explicitly.
 
-`MEDQA_MODE="full"` preserves the unioned, already-extracted QA-GNN graph.
+`MEDQA_MODE="full"` preserves each MedQA-USMLE question's union of already-extracted subgraphs.
 `"2hop"` adds GRAG retrieval and must be treated as a separate experiment.
 Retrieval now preserves parallel-edge attributes and trailing isolated nodes.
 Embedding tokenization/padding is per microbatch rather than across the entire dataset;
@@ -74,8 +76,7 @@ encoder errors are no longer silently converted to empty embeddings.
 
 ### What this adaptation establishes (and what it does not)
 
-MedQA-USMLE is a clinical multiple-choice dataset; QA-GNN is the upstream model/data
-repository, not the name of a new dataset. Its
+MedQA-USMLE is a clinical multiple-choice dataset. The
 [original MedQA release](https://github.com/jind11/MedQA) includes a four-option version.
 This is different from ExplaGraphs support/counter classification and WebQSP answer-entity
 generation. Converting biomedical entity/relation names into node/edge text establishes
@@ -83,7 +84,8 @@ compatibility with GRAG's input interface, **not demonstrated medical reasoning 
 
 The [GRAG paper](https://arxiv.org/abs/2405.16506) motivates hard and soft graph prompts;
 the [QA-GNN paper](https://arxiv.org/abs/2104.06378) describes choice-conditioned joint
-reasoning. The repository's
+reasoning, with main experiments on CommonsenseQA and OpenBookQA, not MedQA-USMLE.
+The QA-GNN repository additionally provides a
 [MedQA training recipe](https://github.com/michiyasunaga/qagnn/blob/main/run_qagnn__medqa_usmle.sh)
 uses SapBERT, 5 GNN layers, 200 hidden dimensions and 15 epochs. Our starting settings
 instead preserve the local GRAG backbone:
@@ -224,7 +226,7 @@ For local preprocessing with the official extracted `medqa_usmle/` and `ddb/` fo
 
 ```bash
 python -m src.dataset.preprocess.medqa_usmle \
-  --qagnn_data_dir /path/to/qagnn/data \
+  --medqa_data_dir /path/to/data_preprocessed_biomed \
   --out_dir output/medqa-prepared/local-smoke-full \
   --mode full --limit_per_split 50 --embedding_batch_size 8
 python train.py --dataset medqa_usmle --medqa_mode full \
@@ -234,9 +236,15 @@ python train.py --dataset medqa_usmle --medqa_mode full \
   --resume True --save_every_steps 24 --wandb_mode disabled
 ```
 
-Only load trusted QA-GNN pickles and your own trusted checkpoints.
+`--medqa_data_dir` points to the extracted MedQA-USMLE bundle containing `medqa_usmle/`
+and `ddb/`. The previous `--qagnn_data_dir` flag remains accepted for compatibility.
+The notebooks now call the local ZIP setting `LOCAL_MEDQA_ARCHIVE`; when moving settings
+from an older notebook, copy the previous `LOCAL_QAGNN_ARCHIVE` value to that variable.
+Existing preprocessing caches, run folders and checkpoints are unchanged.
+
+Only load trusted MedQA-USMLE graph pickles from the upstream source and your own trusted checkpoints.
 Focused validation: `python -m unittest discover -s tests -p 'test_medqa_workflow.py' -v`.
-These tests use synthetic QA-GNN-format fixtures and mocked Drive transfers;
+These tests use synthetic MedQA-USMLE fixtures in the upstream QA-GNN archive format and mocked Drive transfers;
 actual authenticated Drive transfers and GPU/hosted training still need a smoke run.
 
 

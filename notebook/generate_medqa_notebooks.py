@@ -23,10 +23,12 @@ def notebook(platform):
     )
     cells = [
         cell("markdown", f"""
-            # GRAG on QA-GNN MedQA-USMLE - {title}
+            # GRAG on MedQA-USMLE - {title}
 
-            This runs **GRAG**, not a reproduction of the QA-GNN architecture, on QA-GNN's
-            four-choice biomedical dataset and DDB/DrugBank subgraphs. Official full splits:
+            This evaluates **GRAG on MedQA-USMLE**, a four-choice medical QA dataset, using
+            DDB/DrugBank subgraphs distributed by the QA-GNN repository. QA-GNN is the upstream
+            model/data source, not the dataset name or the model being evaluated here.
+            This is not a reproduction of the QA-GNN architecture. Official full splits:
             **10,178 train / 1,272 validation / 1,273 test**. All four option graphs are unioned,
             never selected using the correct answer.
 
@@ -42,10 +44,12 @@ def notebook(platform):
             both notebooks use the same checksummed Drive API backup protocol.
             Never paste tokens into cells. Do not run two sessions writing the same run.
 
-            Source: [QA-GNN data instructions](https://github.com/michiyasunaga/qagnn#1-download-data).
+            Dataset: [MedQA-USMLE](https://github.com/jind11/MedQA).
+            Preprocessed graphs: [QA-GNN data instructions](https://github.com/michiyasunaga/qagnn#1-download-data).
             If Stanford is unavailable, attach the official `data_preprocessed_biomed.zip`
-            as a Kaggle input / upload it to Colab, then set `LOCAL_QAGNN_ARCHIVE`.
-            Only load trusted QA-GNN pickles and your own trusted Drive snapshots/checkpoints.
+            as a Kaggle input / upload it to Colab, then set `LOCAL_MEDQA_ARCHIVE`.
+            Only load trusted MedQA-USMLE graph pickles from this source and your own trusted
+            Drive snapshots/checkpoints.
         """),
         cell("markdown", """
             ## What is being tested, and does it fit GRAG?
@@ -70,8 +74,9 @@ def notebook(platform):
 
             The [GRAG paper](https://arxiv.org/abs/2405.16506) motivates hard + soft graph
             prompting; the [QA-GNN paper](https://arxiv.org/abs/2104.06378) describes
-            choice-conditioned joint reasoning. MedQA was added in the QA-GNN repository;
-            its [biomedical recipe](https://github.com/michiyasunaga/qagnn/blob/main/run_qagnn__medqa_usmle.sh)
+            choice-conditioned joint reasoning, with main experiments on CommonsenseQA and
+            OpenBookQA, not MedQA-USMLE. The QA-GNN repository additionally provides a
+            [MedQA-USMLE recipe](https://github.com/michiyasunaga/qagnn/blob/main/run_qagnn__medqa_usmle.sh) that
             uses SapBERT, 5 GNN layers, 200 hidden dimensions and 15 epochs. Those are **not**
             our settings and published scores are not directly comparable.
 
@@ -120,7 +125,7 @@ def notebook(platform):
         cell("markdown", """
             ## 2. Secrets, experiment profile, and Drive
 
-            `full` preserves the complete union of already-extracted QA-GNN subgraphs.
+            `full` preserves each MedQA-USMLE question's complete union of already-extracted subgraphs.
             `2hop` additionally applies GRAG retrieval; it is a different experiment.
             Smoke/full and graph modes use separate caches and run folders.
             Use a stable `RUN_OWNER` for collaborators or a new experiment. Changing saved settings
@@ -155,7 +160,7 @@ def notebook(platform):
             RUN_OWNER = ""  # Stable tag; use a new tag for changed settings.
             PREPROCESSING_ROOT_ID = None
             DOWNSTREAM_ROOT_ID = None
-            LOCAL_QAGNN_ARCHIVE = None  # e.g. /kaggle/input/your-data/data_preprocessed_biomed.zip
+            LOCAL_MEDQA_ARCHIVE = None  # e.g. /kaggle/input/your-data/data_preprocessed_biomed.zip
             GPU_NAMES = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
             GPU_PROFILE = gpu_profile(GPU_NAMES)
             BATCH_SIZE = GPU_PROFILE["batch_size"]
@@ -212,7 +217,7 @@ def notebook(platform):
             Completion requires `prepared.json` plus every checksummed artifact. Directory existence
             alone is not success. Incomplete/old caches are never overwritten: inspect them and choose
             a fresh directory. Drive snapshots are restored **before** downloading raw data.
-            A failed Stanford download is an explicit error; use `LOCAL_QAGNN_ARCHIVE` to retry.
+            A failed Stanford download is an explicit error; use `LOCAL_MEDQA_ARCHIVE` to retry.
         """),
         cell("code", """
             from src.utils.medqa_notebook import obtain_raw, write_snapshot, restore_snapshot
@@ -236,7 +241,7 @@ def notebook(platform):
                     raw_directory = BASE / "medqa-raw"
                     if not raw_directory.exists() or not any(raw_directory.iterdir()):
                         obtain_raw(BASE / "medqa-cache/data_preprocessed_biomed.zip",
-                                   raw_directory, LOCAL_QAGNN_ARCHIVE, prep_drive)
+                                   raw_directory, LOCAL_MEDQA_ARCHIVE, prep_drive)
                     raw = resolve_qagnn_data_dir(str(raw_directory))
             if raw is not None:
                 union_report, union_rows = union_statistics(raw, source="raw")
@@ -274,7 +279,7 @@ def notebook(platform):
                     raise RuntimeError("Run the union-size preflight first.")
                 revision = HfApi().model_info("sentence-transformers/all-roberta-large-v1").sha
                 command = [sys.executable, "-u", "-m", "src.dataset.preprocess.medqa_usmle",
-                           "--qagnn_data_dir", str(raw), "--out_dir", str(LOCAL_MEDQA),
+                           "--medqa_data_dir", str(raw), "--out_dir", str(LOCAL_MEDQA),
                            "--mode", MEDQA_MODE, "--embedding_batch_size", str(EMBEDDING_BATCH_SIZE),
                            "--embedding_revision", revision, "--topk", str(TOPK), "--k", str(K),
                            "--topk_entity", str(TOPK_ENTITY)]

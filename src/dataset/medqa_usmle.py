@@ -10,7 +10,7 @@ PATH = "dataset/medqa_usmle"
 
 
 class MedQAUSMLEDataset(Dataset):
-    """MedQA-USMLE 4-option clinical QA dataset backed by QA-GNN unioned DDB subgraphs."""
+    """MedQA-USMLE 4-option clinical QA dataset backed by unioned upstream DDB subgraphs."""
 
     def __init__(self, mode: str = "auto", path: str = PATH):
         super().__init__()
