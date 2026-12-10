@@ -24,6 +24,7 @@ class MedQAUSMLEDataset(Dataset):
 
         with open(self.path / "questions.jsonl", encoding="utf-8") as f:
             self.records = [json.loads(line) for line in f]
+        self.q_embs = torch.load(self.path / "q_embs.pt", map_location="cpu", weights_only=False)
 
         if mode == "auto":
             has_cached = all(
@@ -56,6 +57,19 @@ class MedQAUSMLEDataset(Dataset):
             nodes = pd.read_csv(self.path / "nodes" / f"{index}.csv")
             edges = pd.read_csv(self.path / "edges" / f"{index}.csv")
             desc = nodes.to_csv(index=False) + "\n" + edges.to_csv(index=False)
+
+        if graph.x.dtype != torch.float32:
+            graph.x = graph.x.float()
+        if getattr(graph, "edge_attr", None) is not None and graph.edge_attr.dtype != torch.float32:
+            graph.edge_attr = graph.edge_attr.float()
+        if not hasattr(graph, "question_node") or graph.question_node is None:
+            q_emb = self.q_embs[index].float()
+            graph.question_node = q_emb.unsqueeze(0).repeat(graph.num_nodes, 1)
+            num_edges = graph.edge_index.size(1)
+            if getattr(graph, "edge_attr", None) is not None and torch.any(graph.edge_attr):
+                graph.question_edge = q_emb.unsqueeze(0).repeat(num_edges, 1)
+            else:
+                graph.question_edge = torch.zeros((num_edges, q_emb.shape[0]), dtype=torch.float32)
 
         return {
             "id": index,

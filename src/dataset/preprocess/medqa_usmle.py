@@ -274,6 +274,19 @@ def ensure_non_empty_edges(x: torch.Tensor, edge_index: torch.Tensor, edge_attr:
     )
 
 
+def _to_compact_disk_graph(graph):
+    """Strip redundant per-node/per-edge q_emb copies and downcast to fp16 for disk storage."""
+    from torch_geometric.data import Data
+
+    edge_attr = graph.edge_attr.to(torch.float16) if getattr(graph, "edge_attr", None) is not None else None
+    return Data(
+        x=graph.x.to(torch.float16),
+        edge_index=graph.edge_index,
+        edge_attr=edge_attr,
+        num_nodes=graph.num_nodes,
+    )
+
+
 def step_two(out_dir: str = DEFAULT_PATH, model_name: str = "sbert", embedding_batch_size: int = 32,
              embedding_revision: str = "main"):
     """Encode unique entities, relations, and questions once, then assemble graphs/{i}.pt."""
@@ -331,7 +344,7 @@ def step_two(out_dir: str = DEFAULT_PATH, model_name: str = "sbert", embedding_b
             edge_attr = torch.empty((0, q_embs.shape[1]), dtype=q_embs.dtype)
 
         pyg_graph = ensure_non_empty_edges(x, edge_index, edge_attr, q_embs[i])
-        torch.save(pyg_graph, out_path / "graphs" / f"{i}.pt")
+        torch.save(_to_compact_disk_graph(pyg_graph), out_path / "graphs" / f"{i}.pt")
 
     print(f"Step 2 complete: {len(records)} PyG graphs saved to {out_path / 'graphs'}")
 
@@ -357,9 +370,12 @@ def step_three_retrieve(out_dir: str = DEFAULT_PATH, topk: int = 20, k: int = 2,
             continue
 
         graph = torch.load(out_path / "graphs" / f"{index}.pt", weights_only=False)
+        graph.x = graph.x.float()
+        if getattr(graph, "edge_attr", None) is not None:
+            graph.edge_attr = graph.edge_attr.float()
         nodes = pd.read_csv(out_path / "nodes" / f"{index}.csv")
         edges = pd.read_csv(out_path / "edges" / f"{index}.csv")
-        q_emb = q_embs[index]
+        q_emb = q_embs[index].float()
 
         sims_file = sims_dir / f"{index}.pt"
         if sims_file.exists():
@@ -388,7 +404,7 @@ def step_three_retrieve(out_dir: str = DEFAULT_PATH, topk: int = 20, k: int = 2,
                 num_nodes=subg.num_nodes,
             )
 
-        torch.save(data, graph_file)
+        torch.save(_to_compact_disk_graph(data), graph_file)
         desc_file.write_text(desc, encoding="utf-8")
 
     print(f"Step 3 complete: cached retrieved graphs saved to {cached_graph_dir}")
