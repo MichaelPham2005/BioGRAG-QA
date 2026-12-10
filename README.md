@@ -72,6 +72,72 @@ Retrieval now preserves parallel-edge attributes and trailing isolated nodes.
 Embedding tokenization/padding is per microbatch rather than across the entire dataset;
 encoder errors are no longer silently converted to empty embeddings.
 
+### What this adaptation establishes (and what it does not)
+
+MedQA-USMLE is a clinical multiple-choice dataset; QA-GNN is the upstream model/data
+repository, not the name of a new dataset. Its
+[original MedQA release](https://github.com/jind11/MedQA) includes a four-option version.
+This is different from ExplaGraphs support/counter classification and WebQSP answer-entity
+generation. Converting biomedical entity/relation names into node/edge text establishes
+compatibility with GRAG's input interface, **not demonstrated medical reasoning quality**.
+
+The [GRAG paper](https://arxiv.org/abs/2405.16506) motivates hard and soft graph prompts;
+the [QA-GNN paper](https://arxiv.org/abs/2104.06378) describes choice-conditioned joint
+reasoning. The repository's
+[MedQA training recipe](https://github.com/michiyasunaga/qagnn/blob/main/run_qagnn__medqa_usmle.sh)
+uses SapBERT, 5 GNN layers, 200 hidden dimensions and 15 epochs. Our starting settings
+instead preserve the local GRAG backbone:
+
+| Component | Current notebook configuration |
+|---|---|
+| Graph granularity | One sample per question; union all four upstream choice graphs; `full` by default |
+| Optional retrieval | `2hop`: 2-hop ego-graphs, top 20, up to 10 node/edge text entries per ego; not a 20-node cap |
+| Text encoder | `sentence-transformers/all-roberta-large-v1`, 1,024 dimensions, batch 8 |
+| Graph encoder | GAT, 4 layers, 4 heads, hidden width 1,024, dropout 0; mean pool and trainable projector |
+| LLM | Llama-2-7b-chat; 4-bit NF4 with double quantization |
+| LoRA | Rank 8, alpha 16, dropout .05, q/v projections; GAT/projector also train |
+| Optimizer | AdamW, LR 1e-5, weight decay .05, betas (.9, .95); gradient clipping .1 |
+| Schedule | Microbatch 1, accumulation 4, evaluation batch 1; 1 smoke / 3 full epochs, warmup 1 epoch, seed 3 |
+| Text budgets | Graph description prefix 1,536 LLM tokens; generation up to 16 tokens; question/options not deliberately truncated |
+| Selection/evaluation | Best validation loss; generated A-D accuracy, macro-F1, invalid counts and confusion matrix on held-out test |
+
+These are **exploratory settings, not MedQA-tuned or paper-reproduction settings**.
+`full` means the union of already-extracted upstream subgraphs, not the global biomedical KG.
+The adapter discards QA-GNN's question/answer masks and does not add its context nodes or
+inverse-relation types. Hard text uses CSV rather than the GRAG paper's hierarchical
+serialization. General-purpose SBERT may poorly represent medical terminology and truncates
+long embedding queries. No current measurement establishes answer-grounding coverage.
+The inherited GAT constructs `GATConv` without `edge_dim`, so supplied relation features
+do **not** enter its attention; relation text still enters retrieval and hard prompts.
+Changing this would be a separate architecture experiment, not a cosmetic adapter change.
+
+Both notebooks now include:
+
+- **Dataset/graph statistics:** per-split answer balance and train-majority/uniform-random
+  references; min/median/mean/p95/max nodes/edges, weak components, isolated nodes, largest
+  component fraction, parallel edges, self-loops, relation frequencies and tensor-storage bytes.
+- **Overlap diagnostics:** normalized stems and stem-plus-ordered-choice overlap across splits,
+  within-split duplicates, and conflicting labels. Reused upstream IDs do not imply leakage.
+- **Token statistics:** full selected-profile distributions, retained description fractions,
+  LLM context/target overflow, and encoder-query truncation.
+- **Readable settings and evaluation tables:** resolved training arguments and confusion matrices.
+
+Reports are saved and, when enabled, backed up to the run's Drive folder as
+`dataset-statistics.json`, `graph-statistics.csv`, `token-report.json`, and
+`token-statistics.csv`. Statistics scan every selected row, but smoke's first 50 rows per
+split are not representative of the full dataset. Source CSV topology is distinguished
+from actual model tensors containing synthetic self-loops or repeated retrieval neighborhoods.
+Tensor bytes are not peak GPU memory estimates; training materializes split samples in RAM.
+Malformed tensors stop explicitly; overlap/connectivity/truncation warnings do not silently
+filter official splits. No report certifies medical correctness, supporting-path sufficiency,
+entity-linker recall, or absence of LM pretraining contamination.
+
+Recommended evaluation before claiming benefit: compare **question/options only**, **graph
+text without GNN**, and **graph text plus GNN** with matched splits, backbone, LoRA settings
+and seeds. A no-GNN run with graph descriptions is not a question-only baseline. Use
+validation for choices such as retrieval vs full graphs or a biomedical encoder; do not
+tune on held-out test. The notebooks do not automatically run this ablation study.
+
 ### Running and resuming
 
 1. Use a GPU runtime (T4 or newer) and Internet access. The notebooks install

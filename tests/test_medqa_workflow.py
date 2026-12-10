@@ -28,6 +28,7 @@ from src.utils.medqa_notebook import (
     DriveFolder, atomic_json, initialize_run, obtain_raw, restore_snapshot,
     run_training, write_snapshot,
 )
+from src.utils.medqa_statistics import dataset_statistics, graph_topology, token_statistics
 
 
 def entry(concepts=(0, 1), edges=((0, 1), (2, 1))):
@@ -130,6 +131,107 @@ class MedQATests(unittest.TestCase):
         (prepared / "graphs/99.pt").write_bytes(b"stale")
         with self.assertRaisesRegex(ValueError, "stale"):
             validate_prepared(prepared)
+
+    def test_statistics_measure_topology_balance_memory_and_duplicate_content(self):
+        prepared = self.prepared()
+        dataset = MedQAUSMLEDataset(path=str(prepared))
+        dataset.records[1]["answerKey"] = "A"
+        report, rows = dataset_statistics(dataset, dataset.get_idx_split())
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(report["splits"]["train"]["labels"], {"A": 0, "B": 1, "C": 0, "D": 0})
+        self.assertEqual(report["splits"]["val"]["train_majority_label"], "B")
+        self.assertEqual(report["splits"]["val"]["train_majority_accuracy"], 0.0)
+        self.assertEqual(report["splits"]["train"]["distributions"]["source_edges"]["median"], 2.0)
+        self.assertEqual(report["splits"]["train"]["distributions"]["source_extra_parallel_edges"]["max"], 1.0)
+        self.assertEqual(report["cross_split_overlap"]["train:test"]["normalized_stem_and_ordered_choices"], 1)
+        self.assertEqual(report["conflicting_label_question_groups"], 1)
+        self.assertEqual(rows.iloc[0].graph_tensor_bytes, 2 * 2 * 8 + (2 + 2 + 2 + 2) * 1024 * 4)
+        json.dumps(report, allow_nan=False)
+
+    def test_statistics_distinguish_edgeless_source_from_synthetic_model_loops(self):
+        prepared = self.prepared()
+        pd.DataFrame(columns=["src", "edge_attr", "dst"]).to_csv(prepared / "edges/0.csv", index=False)
+        graph = ensure_non_empty_edges(torch.ones((2, 1024)), torch.empty((2, 0), dtype=torch.long),
+                                       torch.empty((0, 1024)), torch.ones(1024))
+        torch.save(graph, prepared / "graphs/0.pt")
+        dataset = MedQAUSMLEDataset(path=str(prepared))
+        report, rows = dataset_statistics(dataset, dataset.get_idx_split())
+        self.assertEqual(report["splits"]["train"]["source_edgeless_graphs"], 1)
+        self.assertEqual(rows.iloc[0].source_edges, 0)
+        self.assertEqual(rows.iloc[0].active_edges, 2)
+        self.assertEqual(rows.iloc[0].active_self_loop_edges, 2)
+        self.assertEqual(rows.iloc[0].active_isolated_nodes, 2)
+        self.assertEqual(graph_topology(3, [(0, 1)])["weak_components"], 2)
+        self.assertAlmostEqual(graph_topology(3, [(0, 1)])["largest_component_fraction"], 2 / 3)
+        self.assertTrue(report["warnings"])
+
+    def test_statistics_do_not_treat_reused_original_ids_as_content_leakage(self):
+        prepared = self.prepared()
+        dataset = MedQAUSMLEDataset(path=str(prepared))
+        for i, record in enumerate(dataset.records):
+            record["stem"] = f"Different clinical question {i}"
+        report, _ = dataset_statistics(dataset, dataset.get_idx_split())
+        self.assertTrue(all(values["normalized_stems"] == 0 for values in report["cross_split_overlap"].values()))
+        self.assertEqual(report["conflicting_label_question_groups"], 0)
+
+    def test_statistics_fail_on_bad_feature_values_instead_of_reporting_success(self):
+        prepared = self.prepared()
+        graph = torch.load(prepared / "graphs/1.pt", weights_only=False)
+        graph.x[0, 0] = float("nan")
+        torch.save(graph, prepared / "graphs/1.pt")
+        dataset = MedQAUSMLEDataset(path=str(prepared))
+        with self.assertRaisesRegex(ValueError, "finite"):
+            dataset_statistics(dataset, dataset.get_idx_split())
+        with self.assertRaisesRegex(ValueError, "disjoint"):
+            dataset_statistics(dataset, {"train": [0], "val": [0], "test": [2]})
+
+    def test_token_statistics_measure_truncation_retention_and_overflow(self):
+        class WordTokenizer:
+            model_max_length = 4
+
+            def encode(self, text, add_special_tokens=False):
+                return list(range(len(text.split()) + (2 if add_special_tokens else 0)))
+
+        dataset = [{"desc": "one two three four five six seven eight",
+                    "question": "long medical question", "label": "A B C"}] * 3
+        report, rows = token_statistics(
+            dataset, {"train": [0], "val": [1], "test": [2]}, WordTokenizer(),
+            max_description_tokens=4, max_answer_tokens=2, context_tokens=10,
+            encoder_tokenizer=WordTokenizer(),
+        )
+        self.assertEqual(len(rows), 3)
+        for values in report.values():
+            self.assertEqual(values["description_truncated"], 1)
+            self.assertEqual(values["encoder_question_truncated"], 1)
+            self.assertEqual(values["context_overflow"], 1)
+            self.assertEqual(values["target_overflow"], 1)
+            self.assertEqual(values["distributions"]["description_retained_fraction"]["min"], 0.5)
+        json.dumps(report, allow_nan=False)
+
+    def test_notebook_statistics_cell_runs_and_saves_backed_up_reports(self):
+        from notebook.generate_medqa_notebooks import notebook
+
+        prepared = self.prepared()
+        dataset = MedQAUSMLEDataset(path=str(prepared))
+        output = self.root / "notebook-output"
+        output.mkdir()
+        source = next("".join(cell["source"]) for cell in notebook("colab")["cells"]
+                      if cell["cell_type"] == "code" and "statistics, graph_rows =" in "".join(cell["source"]))
+        drive = Mock()
+        namespace = {
+            "ds": dataset, "splits": dataset.get_idx_split(),
+            "OUT_SUBDIR": output, "run_drive": drive, "json": json,
+        }
+        with patch("IPython.display.display"):
+            exec(compile(source, "statistics-cell", "exec"), namespace)
+        self.assertEqual(json.loads((output / "dataset-statistics.json").read_text())["splits"]["train"]["count"], 1)
+        self.assertEqual(len(pd.read_csv(output / "graph-statistics.csv")), 3)
+        self.assertEqual(drive.upload.call_count, 2)
+        from src.utils.evaluate import get_accuracy_medqa
+        get_accuracy_medqa([{"id": [0], "pred": ["B"], "label": ["B"]}], str(output / "model_name_test.csv"))
+        inspection = "".join(notebook("colab")["cells"][-1]["source"])
+        with patch("IPython.display.display"):
+            exec(compile(inspection, "evaluation-statistics-cell", "exec"), namespace)
 
     def test_auto_mode_never_selects_a_partial_retrieval_cache(self):
         prepared = self.prepared()

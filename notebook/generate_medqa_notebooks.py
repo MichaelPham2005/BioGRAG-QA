@@ -47,6 +47,42 @@ def notebook(platform):
             as a Kaggle input / upload it to Colab, then set `LOCAL_QAGNN_ARCHIVE`.
             Only load trusted QA-GNN pickles and your own trusted Drive snapshots/checkpoints.
         """),
+        cell("markdown", """
+            ## What is being tested, and does it fit GRAG?
+
+            **MedQA-USMLE is the dataset; QA-GNN is the model/repository providing these graphs.**
+            Unlike ExplaGraphs' support/counter labels or WebQSP's answer entities, MedQA asks
+            for one of four medical answer choices. Entity names become node text and the
+            15 biomedical relation names become edge text, so the data fits GRAG's textual
+            graph interface. That establishes format compatibility, not medical usefulness.
+
+            | Stage | Current experiment | Important limitation |
+            |---|---|---|
+            | Evidence | Official DDB/DrugBank question-choice subgraphs | Not the full biomedical KG or textbook retrieval |
+            | One training example | Vignette + all A-D options + union of all four choice graphs | Unlike QA-GNN, choice-specific masks/context nodes are discarded |
+            | Graph selection | `full` by default; no second retrieval | Already upstream 2-hop extracted; `full` does not mean full global KG |
+            | Optional `2hop` | Rank 2-hop ego-graphs, keep up to 20; text selects up to 10 nodes/edges per ego | Not a 20-node cap; neighborhoods may duplicate; not tuned for MedQA |
+            | Embeddings | General-purpose all-roberta-large-v1, 1,024 dimensions | Not biomedical SapBERT; long query embeddings can be truncated |
+            | Hard prompt | Node/edge CSV followed by the question/options | Not the paper's hierarchical serialization; description prefix is truncated at 1,536 LLM tokens |
+            | Soft prompt | 4-layer, 4-head GAT -> mean pooling -> trainable projector -> one graph token | Not QA-GNN's joint QA-context graph |
+            | Relation handling | Relation names in hard text and retrieval embeddings | Existing GATConv has no `edge_dim`; relation features do not enter its attention |
+            | Output | Generate A-D; accuracy, macro-F1, invalid counts, confusion matrix | Not per-choice probability ranking; parser-based generated labels |
+
+            The [GRAG paper](https://arxiv.org/abs/2405.16506) motivates hard + soft graph
+            prompting; the [QA-GNN paper](https://arxiv.org/abs/2104.06378) describes
+            choice-conditioned joint reasoning. MedQA was added in the QA-GNN repository;
+            its [biomedical recipe](https://github.com/michiyasunaga/qagnn/blob/main/run_qagnn__medqa_usmle.sh)
+            uses SapBERT, 5 GNN layers, 200 hidden dimensions and 15 epochs. Those are **not**
+            our settings and published scores are not directly comparable.
+
+            **Status: exploratory transfer baseline, not a validated biomedical configuration.**
+            The full archive has not been inspected by the notebook author. Run the statistics
+            below on your actual data before interpreting training results. Smoke mode uses the
+            first 50 rows per split, not a representative random sample. To establish usefulness,
+            compare question/options-only, graph-text-only, and text+GNN runs with matched data,
+            backbone, LoRA settings and seeds. Tune on validation only; reserve test for final
+            comparisons. A no-GNN run still containing graph text is not a question-only baseline.
+        """),
         cell("markdown", "## 1. Repository and dependencies"),
         cell("code", f"""
             import os, subprocess, sys
@@ -191,10 +227,72 @@ def notebook(platform):
             print("First graph:", sample["graph"], "| answer:", sample["label"])
         """),
         cell("markdown", """
+            ## 3a. Observed dataset and graph statistics
+
+            This scans **all rows of the selected profile**, not an arbitrary sample.
+            It reports answer balance, a 25% uniform-random reference, a majority label learned
+            from **training only**, graph-size quantiles, weak connectivity, isolated nodes,
+            relation frequencies, and case/whitespace-normalized overlap between splits.
+            Original upstream IDs are not globally unique, so ID collisions are not counted as leakage.
+
+            Source CSV edges are biomedical triples; active tensors may also contain synthetic
+            self-loops or duplicated retrieval neighborhoods. The memory figures are graph tensor
+            storage, **not GPU peak estimates**. Training currently materializes all split samples.
+            Shape/index/finite-value errors stop explicitly. Connectivity/overlap warnings do not
+            silently alter official splits. No structural statistic proves clinical correctness,
+            answer grounding, sufficient evidence, or absence of LM pretraining contamination.
+        """),
+        cell("code", """
+            import pandas as pd
+            from IPython.display import display
+            from src.utils.medqa_statistics import dataset_statistics
+            from src.utils.medqa_notebook import atomic_json
+
+            statistics, graph_rows = dataset_statistics(ds, splits)
+            atomic_json(statistics, OUT_SUBDIR / "dataset-statistics.json")
+            graph_rows.to_csv(OUT_SUBDIR / "graph-statistics.csv", index=False)
+            counts = pd.DataFrame({
+                name: {key: value for key, value in item.items() if key not in ("labels", "distributions")}
+                for name, item in statistics["splits"].items()
+            }).T
+            display(counts)
+            print("Answer counts (A-D):")
+            display(pd.DataFrame({name: item["labels"] for name, item in statistics["splits"].items()}).T)
+            print("Per-split distributions; source = union before GRAG retrieval, active = actual model graph:")
+            display(pd.DataFrame([
+                {"split": name, "measure": measure, **values}
+                for name, item in statistics["splits"].items()
+                for measure, values in item["distributions"].items()
+            ]))
+            print("Source relation counts:")
+            display(pd.DataFrame(statistics["source_relation_counts"]).fillna(0).astype(int))
+            print("Cross-split overlaps (review, not automatic exclusion):")
+            display(pd.DataFrame(statistics["cross_split_overlap"]).T)
+            print("Within-split duplicate rows:", statistics["within_split_duplicate_rows"])
+            print("Conflicting-label groups:", statistics["conflicting_label_question_groups"])
+            for message in statistics["warnings"]:
+                print("WARNING:", message)
+            print("Not measured:", statistics["interpretation"]["not_measured"])
+            example = ds[splits["train"][0]]
+            print("Training example question/options (preview):", example["question"][:1200])
+            print("Training graph description (preview):", example["desc"][:800])
+            if run_drive:
+                for name in ("dataset-statistics.json", "graph-statistics.csv"):
+                    run_drive.upload(OUT_SUBDIR / name)
+        """),
+        cell("markdown", """
             ## 4. Pin the LLM and verify context before training
 
-            Checks every selected question/target, not just the first 200. Description truncation is
-            reported (GRAG's configured text budget); question/target/context overflow stops.
+            Prints the actual resolved settings, including inherited GNN/optimizer defaults.
+            These are starting settings, **not MedQA-tuned hyperparameters**: Llama-2-7b-chat,
+            4-bit NF4 + LoRA (rank 8, alpha 16, dropout .05, q/v projections); GAT/projector train too.
+            AdamW LR 1e-5, weight decay .05, batch 1 x accumulation 4, 1 smoke / 3 full epochs,
+            warmup 1 epoch, validation-loss checkpoint selection, seed 3.
+
+            Checks every selected question/target, not just the first 200. Displays min/median/
+            mean/p95/max token lengths, retained-description fractions and SBERT query truncation.
+            Description and encoder-query truncation are warnings, not evidence that the full graph
+            survived in the text view. Question/target/LLM-context overflow stops.
             A full run preserves the official held-out test split. Only validation selects checkpoints.
         """),
         cell("code", """
@@ -230,36 +328,38 @@ def notebook(platform):
                 "checkpoint_names": {suffix: Path(_checkpoint_path(args, suffix)).name for suffix in ("last", "best")},
             }
             initialize_run(OUT_SUBDIR, signature, run_drive, RESUME)
+            print("Resolved preprocessing configuration:", json.dumps(metadata["config"], indent=2))
+            print("Resolved training configuration:")
+            display(pd.DataFrame(sorted(vars(args).items()), columns=["setting", "value"]))
+            print("Effective microbatch accumulation:", args.batch_size * args.grad_steps,
+                  "examples/update except the final partial window; GPUs use model sharding, not data parallelism.")
             tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION, token=os.environ["HF_TOKEN"], use_fast=False)
             context = AutoConfig.from_pretrained(MODEL_ID, revision=MODEL_REVISION).max_position_embeddings
-            def tokens(text):
-                return len(tokenizer.encode(text, add_special_tokens=False))
-            special = tokens("<s>[INST]") + tokens("[/INST]") + tokens("</s>") + 1  # Includes graph embedding.
-            report = {}
-            for name, ids in splits.items():
-                truncated = overflow = target_overflow = 0
-                max_sequence = 0
-                for i in ids:
-                    item = ds[i]
-                    description, question, target = tokens(item["desc"]), tokens(item["question"]), tokens(item["label"])
-                    sequence = min(description, SETTINGS["max_txt_len"]) + question + special + max(target, SETTINGS["max_new_tokens"])
-                    max_sequence = max(max_sequence, sequence)
-                    truncated += description > SETTINGS["max_txt_len"]
-                    overflow += sequence > context
-                    target_overflow += target > SETTINGS["max_new_tokens"]
-                report[name] = {"count": len(ids), "description_truncated": truncated,
-                                "context_overflow": overflow, "target_overflow": target_overflow,
-                                "max_sequence_with_generation": max_sequence}
-            print(json.dumps(report, indent=2))
-            if any(r["context_overflow"] or r["target_overflow"] for r in report.values()):
-                raise ValueError("Context/target preflight failed; lower description budget and use a new run name.")
+            from src.utils.medqa_statistics import token_statistics
+            encoder_tokenizer = AutoTokenizer.from_pretrained(
+                metadata["config"]["embedding_model"], revision=metadata["config"]["embedding_revision"])
+            report, token_rows = token_statistics(
+                ds, splits, tokenizer, max_description_tokens=args.max_txt_len,
+                max_answer_tokens=args.max_new_tokens, context_tokens=context,
+                encoder_tokenizer=encoder_tokenizer)
+            display(pd.DataFrame({name: {key: value for key, value in item.items() if key != "distributions"}
+                                  for name, item in report.items()}).T)
+            display(pd.DataFrame([
+                {"split": name, "measure": measure, **values}
+                for name, item in report.items() for measure, values in item["distributions"].items()
+            ]))
+            token_rows.to_csv(OUT_SUBDIR / "token-statistics.csv", index=False)
             atomic_json(report, OUT_SUBDIR / "token-report.json")
             atomic_json({"code_commit": CODE_COMMIT, "torch": torch.__version__,
                          "gpus": [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]},
                         OUT_SUBDIR / "runtime.json")
             if run_drive:
-                for name in ("token-report.json", "runtime.json"):
+                for name in ("token-report.json", "token-statistics.csv", "runtime.json"):
                     run_drive.upload(OUT_SUBDIR / name)
+            if any(r["description_truncated"] or r["encoder_question_truncated"] for r in report.values()):
+                print("WARNING: Some graph text or embedding queries are truncated; inspect retained fractions before training.")
+            if any(r["context_overflow"] or r["target_overflow"] for r in report.values()):
+                raise ValueError("Context/target preflight failed; lower description budget and use a new run name.")
         """),
         cell("markdown", """
             ## 5. Train, periodically back up, and evaluate
@@ -284,8 +384,18 @@ def notebook(platform):
             if not metrics:
                 raise FileNotFoundError("No held-out evaluation metrics were produced.")
             for path in metrics:
-                print(path.name, path.read_text())
-            for path in sorted(OUT_SUBDIR.glob("*.csv")):
+                result = json.loads(path.read_text())
+                print(path.name)
+                display(pd.DataFrame([{name: value for name, value in result.items() if name != "confusion"}]))
+                print("Confusion matrix: gold rows, predicted columns (including invalid):")
+                display(pd.DataFrame(result["confusion"]).T)
+            print("Reference baselines (majority chosen on training only):")
+            display(pd.DataFrame({
+                name: {"uniform_random_expected_accuracy": item["uniform_random_expected_accuracy"],
+                       "train_majority_accuracy": item["train_majority_accuracy"]}
+                for name, item in statistics["splits"].items()
+            }).T)
+            for path in sorted(OUT_SUBDIR.glob("model_name_*.csv")):
                 with path.open() as handle:
                     for _, line in zip(range(5), handle):
                         row = json.loads(line)
