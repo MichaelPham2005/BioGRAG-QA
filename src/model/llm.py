@@ -25,7 +25,7 @@ def load_backbone_llm(args):
     """Load tokenizer and CausalLM with optional 4-bit QLoRA and single/multi-GPU support."""
     print('Loading LLAMA')
     n_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
-    revision = "main"
+    revision = getattr(args, "llm_revision", "main")
     try:
         tokenizer = AutoTokenizer.from_pretrained(args.llm_model_path, use_fast=False, revision=revision)
     except Exception:

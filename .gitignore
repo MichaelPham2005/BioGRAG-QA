@@ -25,6 +25,7 @@ dataset/medqa_usmle/rel_embs.pt
 dataset/medqa_usmle/sims_*/
 dataset/medqa_usmle/cached_graphs/
 dataset/medqa_usmle/cached_desc/
+dataset/medqa_usmle/prepared.json*
 
 output/
 wandb/

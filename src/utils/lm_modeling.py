@@ -42,10 +42,10 @@ class Dataset(torch.utils.data.Dataset):
 
 class Sentence_Transformer(nn.Module):
 
-    def __init__(self, pretrained_repo):
+    def __init__(self, pretrained_repo, revision="main"):
         super(Sentence_Transformer, self).__init__()
         print(f"inherit model weights from {pretrained_repo}")
-        self.bert_model = AutoModel.from_pretrained(pretrained_repo)
+        self.bert_model = AutoModel.from_pretrained(pretrained_repo, revision=revision)
 
     def mean_pooling(self, model_output, attention_mask):
         token_embeddings = model_output[0]  # First element of model_output contains all token embeddings
@@ -94,10 +94,10 @@ def text2embedding_word2vec(model, tokenizer, device, text):
     return torch.Tensor(text_vector)
 
 
-def load_sbert():
+def load_sbert(revision="main"):
 
-    model = Sentence_Transformer(pretrained_repo)
-    tokenizer = AutoTokenizer.from_pretrained(pretrained_repo)
+    model = Sentence_Transformer(pretrained_repo, revision=revision)
+    tokenizer = AutoTokenizer.from_pretrained(pretrained_repo, revision=revision)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
@@ -106,37 +106,24 @@ def load_sbert():
     return model, tokenizer, device
 
 
-def sber_text2embedding(model, tokenizer, device, text):
-    try:
-        encoding = tokenizer(text, padding=True, truncation=True, return_tensors='pt')
-        dataset = Dataset(input_ids=encoding.input_ids, attention_mask=encoding.attention_mask)
-
-        # DataLoader
-        dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
-
-        # Placeholder for storing the embeddings
-        all_embeddings = []
-
-        # Iterate through batches
-        with torch.no_grad():
-
-            for batch in dataloader:
-                # Move batch to the appropriate device
-                batch = {key: value.to(device) for key, value in batch.items()}
-
-                # Forward pass
-                embeddings = model(input_ids=batch["input_ids"], att_mask=batch["att_mask"])
-
-                # Append the embeddings to the list
-                all_embeddings.append(embeddings)
-
-        # Concatenate the embeddings from all batches
-        all_embeddings = torch.cat(all_embeddings, dim=0).cpu()
-
-    except:
-        return torch.zeros((0, 1024))
-
-    return all_embeddings
+def sber_text2embedding(model, tokenizer, device, text, batch_size=batch_size):
+    texts = [text] if isinstance(text, str) else text
+    if batch_size < 1:
+        raise ValueError("Embedding batch_size must be positive.")
+    if not texts:
+        return torch.empty((0, model.bert_model.config.hidden_size))
+    all_embeddings = []
+    with torch.inference_mode():
+        for start in tqdm(range(0, len(texts), batch_size), desc="Embedding batches"):
+            encoding = tokenizer(
+                texts[start:start + batch_size], padding=True, truncation=True, return_tensors="pt",
+            )
+            embeddings = model(
+                input_ids=encoding["input_ids"].to(device),
+                att_mask=encoding["attention_mask"].to(device),
+            )
+            all_embeddings.append(embeddings.cpu())
+    return torch.cat(all_embeddings, dim=0)
 
 
 def load_contriever():

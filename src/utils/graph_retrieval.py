@@ -163,33 +163,20 @@ def merge_graphs(graph_list, q_emb):
 def find_topk_subgraph(graph, q_emb, top_k_indices, edges_mapping, textual_nodes, textual_edges, k, topk_entity):
     topk_graph, topk_desc = [], ""
     for node_id in top_k_indices:
-        try:
-            subgraph_nodes, subgraph_edge_indices, _, _ = k_hop_subgraph(
-                node_idx=node_id, 
-                num_hops=k, 
-                edge_index=graph.edge_index, 
-                relabel_nodes=False
-            )
-
-            if graph.edge_attr.dim() == 2:
-                if subgraph_edge_indices.size(1) == 0: subgraph_edge_attr = None
-                else: 
-                    subgraph_edge_index = subgraph_edge_indices.T.tolist()
-                    graph_edge_index = graph.edge_index.T.tolist()
-                    indices = torch.tensor([graph_edge_index.index(pair) for pair in subgraph_edge_index])
-                    subgraph_edge_attr = graph.edge_attr[indices]
-            else: 
-                subgraph_edge_attr = graph.edge_attr[subgraph_edge_indices]
-
-            # Extract the subgraph
-            subgraph = Data(
-                x=graph.x[subgraph_nodes],
-                edge_index=subgraph_edge_indices,
-                edge_attr=None if graph.edge_attr is None else subgraph_edge_attr,
-            )
-        except:
-            subgraph = Data(x=graph.x[node_id].unsqueeze(0), edge_index=torch.empty((2, 0), dtype=torch.long), edge_attr=None)
-            subgraph_nodes = torch.arange(subgraph.num_nodes)
+        subgraph_nodes, subgraph_edge_indices, _, edge_mask = k_hop_subgraph(
+            node_idx=node_id, num_hops=k, edge_index=graph.edge_index,
+            relabel_nodes=True, num_nodes=graph.num_nodes,
+        )
+        if graph.edge_attr is None or subgraph_edge_indices.size(1) == 0:
+            subgraph_edge_attr = None
+        elif graph.edge_attr.dim() == 2:
+            subgraph_edge_attr = graph.edge_attr[edge_mask]
+        else:
+            subgraph_edge_attr = graph.edge_attr[:, edge_mask]
+        subgraph = Data(
+            x=graph.x[subgraph_nodes], edge_index=subgraph_edge_indices,
+            edge_attr=subgraph_edge_attr,
+        )
 
         sim_nodes = torch.nn.CosineSimilarity(dim=-1)(q_emb, subgraph.x)
         if sim_nodes.shape[0] > topk_entity:
@@ -215,15 +202,9 @@ def find_topk_subgraph(graph, q_emb, top_k_indices, edges_mapping, textual_nodes
                     top_k_edges = torch.arange(sim_edges.shape[1]).tolist()
 
             # Use hard_promt() if you would like to achieve a lossless graph textual description here.
-            subgraph_edge_indices = [edges_mapping.index((src, dst)) for _, (src, dst) in enumerate(subgraph.edge_index.T.numpy()) if (src, dst) in edges_mapping]
+            subgraph_edge_indices = edge_mask.nonzero(as_tuple=False).view(-1).tolist()
             subedges_desc = textual_edges.iloc[subgraph_edge_indices].iloc[top_k_edges]
             topk_desc += subnodes_desc.to_csv(index=False)+ '\n' + subedges_desc.to_csv(index=False, columns=['src', 'edge_attr', 'dst']) + '\n'
-
-            nodes_mapping = {n: i for i, n in enumerate(subgraph_nodes.tolist())}
-            new_heads = [nodes_mapping[i] for i in subgraph.edge_index[0].tolist()]
-            new_tails = [nodes_mapping[i] for i in subgraph.edge_index[1].tolist()]
-            edge_index = torch.LongTensor([new_heads, new_tails])
-            subgraph.edge_index = edge_index 
 
         topk_graph.append(subgraph)
 
@@ -289,32 +270,24 @@ def retrive_on_graphs(graph, q_emb, textual_nodes, textual_edges, topk=10, k = 2
     flatten_graphs, subg_embs = [], []
     for node_id in range(graph.num_nodes):
         # Get the subgraph
-        try:
-            subgraph_nodes, subgraph_edge_indices, _, _ = k_hop_subgraph(
+        subgraph_nodes, subgraph_edge_indices, _, edge_mask = k_hop_subgraph(
                 node_idx=node_id, 
                 num_hops=k, 
                 edge_index=graph.edge_index, 
-                relabel_nodes=False
+                relabel_nodes=False,
+                num_nodes=graph.num_nodes,
             )
 
-            if graph.edge_attr.dim() == 2:
-                if subgraph_edge_indices.size(1) == 0: subgraph_edge_attr = None
-                else: 
-                    subgraph_edge_index = subgraph_edge_indices.T.tolist()
-                    graph_edge_index = graph.edge_index.T.tolist()
-                    sampled_edge_indices = torch.tensor([graph_edge_index.index(pair) for pair in subgraph_edge_index])
-                    subgraph_edge_attr = graph.edge_attr[sampled_edge_indices]
-            else: 
-                subgraph_edge_attr = graph.edge_attr[subgraph_edge_indices]
-
-            # Extract the subgraph
-            subgraph = Data(
-                x=graph.x[subgraph_nodes],
-                edge_index=subgraph_edge_indices,
-                edge_attr=None if graph.edge_attr is None else subgraph_edge_attr,
-            )
-        except:
-            subgraph = Data(x = graph.x[node_id].unsqueeze(0), edge_index = torch.tensor([], dtype=torch.long).view(2, -1),  edge_attr = None)
+        if graph.edge_attr is None or subgraph_edge_indices.size(1) == 0:
+            subgraph_edge_attr = None
+        elif graph.edge_attr.dim() == 2:
+            subgraph_edge_attr = graph.edge_attr[edge_mask]
+        else:
+            subgraph_edge_attr = graph.edge_attr[:, edge_mask]
+        subgraph = Data(
+            x=graph.x[subgraph_nodes], edge_index=subgraph_edge_indices,
+            edge_attr=subgraph_edge_attr,
+        )
 
         # Not available for large graph like webqsp
         if augment == "path":

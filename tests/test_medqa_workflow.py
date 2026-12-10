@@ -1,0 +1,317 @@
+import io
+import json
+from pathlib import Path
+import pickle
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import zipfile
+
+import nbformat
+import numpy as np
+import pandas as pd
+from scipy.sparse import coo_matrix
+import torch
+from torch_geometric.data import Data
+
+from src.dataset.medqa_usmle import MedQAUSMLEDataset
+from src.dataset.preprocess.medqa_usmle import (
+    _decode_unioned_question_graph, checksum, ensure_non_empty_edges,
+    format_medqa_question, source_config, step_one, step_two, validate_prepared,
+)
+from src.utils.graph_retrieval import retrive_on_graphs
+from src.utils.lm_modeling import sber_text2embedding
+from src.utils.medqa_notebook import (
+    DriveFolder, atomic_json, initialize_run, obtain_raw, restore_snapshot,
+    run_training, write_snapshot,
+)
+
+
+def entry(concepts=(0, 1), edges=((0, 1), (2, 1))):
+    n = len(concepts)
+    rows, cols = zip(*edges) if edges else ([], [])
+    return {"concepts": np.array(concepts), "adj": coo_matrix(
+        (np.ones(len(rows)), (rows, cols)), shape=(15 * n, n),
+    )}
+
+
+class MedQATests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+
+    def raw(self):
+        raw = self.root / "raw"
+        (raw / "ddb").mkdir(parents=True)
+        (raw / "ddb/vocab.txt").write_text("first\nsecond\n")
+        choices = [{"label": label, "text": "Option " + label} for label in "ABCD"]
+        for split in ("train", "dev", "test"):
+            for folder in ("statement", "graph"):
+                (raw / "medqa_usmle" / folder).mkdir(parents=True, exist_ok=True)
+            statement = {"id": "train-00000", "question": {"stem": "Which option?", "choices": choices},
+                         "answerKey": "B"}
+            (raw / f"medqa_usmle/statement/{split}.statement.jsonl").write_text(json.dumps(statement) + "\n")
+            with (raw / f"medqa_usmle/graph/{split}.graph.adj.pk").open("wb") as handle:
+                pickle.dump([entry()] * 4, handle)
+        return raw
+
+    def prepared(self):
+        raw, prepared = self.raw(), self.root / "prepared"
+        step_one(str(raw), str(prepared), limit_per_split=1)
+        from src.utils.lm_modeling import load_model, load_text2embedding
+
+        def embeddings(model, tokenizer, device, texts, **kwargs):
+            return torch.ones((len(texts), 1024))
+
+        with patch.dict(load_model, {"sbert": lambda **kwargs: (None, None, "cpu")}), \
+                patch.dict(load_text2embedding, {"sbert": embeddings}):
+            step_two(str(prepared), embedding_batch_size=8)
+        config = source_config(raw, 1, "full", 8, 20, 2, 10)
+        files = [p for p in prepared.rglob("*") if p.is_file()]
+        atomic_json({"config": config, "counts": {"train": 1, "val": 1, "test": 1},
+                     "files": {p.relative_to(prepared).as_posix(): checksum(p) for p in files}},
+                    prepared / "prepared.json")
+        return prepared
+
+    def test_union_preserves_parallel_relations_without_choice_duplication(self):
+        nodes, edges = _decode_unioned_question_graph([entry()] * 4, ["first", "second"])
+        self.assertEqual(nodes.node_attr.tolist(), ["first", "second"])
+        self.assertEqual(len(edges), 2)
+        self.assertEqual(edges.edge_attr.tolist(), ["belongs to the category of", "is a category"])
+
+    def test_invalid_graphs_and_choices_are_explicit_errors(self):
+        with self.assertRaisesRegex(ValueError, "vocabulary"):
+            _decode_unioned_question_graph([entry(concepts=(-1, 1))], ["first", "second"])
+        with self.assertRaisesRegex(ValueError, "empty"):
+            _decode_unioned_question_graph([entry(concepts=(), edges=())] * 4, ["first"])
+        with self.assertRaisesRegex(ValueError, "shape"):
+            _decode_unioned_question_graph([{"concepts": [0], "adj": coo_matrix((30, 1))}], ["first"])
+        with self.assertRaisesRegex(ValueError, "four"):
+            format_medqa_question("Question", [{"label": "A", "text": "one"}])
+
+    def test_official_choice_alignment_is_required(self):
+        raw = self.raw()
+        with (raw / "medqa_usmle/graph/train.graph.adj.pk").open("wb") as handle:
+            pickle.dump([entry()] * 3, handle)
+        with self.assertRaisesRegex(ValueError, "Expected 4 choice graphs"):
+            step_one(str(raw), str(self.root / "bad"), 1)
+
+    def test_complete_cache_roundtrip_and_corruption(self):
+        prepared = self.prepared()
+        self.assertEqual(validate_prepared(prepared)["counts"], {"train": 1, "val": 1, "test": 1})
+        archive = self.root / "prepared.tar.gz"
+        write_snapshot(prepared, archive)
+        restored = self.root / "restored"
+        restore_snapshot(archive, restored)
+        dataset = MedQAUSMLEDataset(path=str(restored))
+        self.assertEqual(dataset.get_idx_split(), {"train": [0], "val": [1], "test": [2]})
+        self.assertEqual(dataset[2]["label"], "B")
+        from src.model.gnn import GAT
+        graph = dataset[2]["graph"]
+        encoder = GAT(1024, 16, 16, 2, 0.0, num_heads=2)
+        encoded, _ = encoder(graph.x, graph.edge_index, graph.question_node,
+                             graph.edge_attr, graph.question_edge)
+        self.assertEqual(tuple(encoded.shape), (2, 16))
+        self.assertTrue(torch.isfinite(encoded).all())
+        (restored / "nodes/2.csv").write_text("corrupt")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            validate_prepared(restored)
+
+    def test_smoke_full_cache_and_stale_files_are_rejected(self):
+        prepared = self.prepared()
+        config = json.loads((prepared / "prepared.json").read_text())["config"]
+        config["limit_per_split"] = None
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            validate_prepared(prepared, config)
+        (prepared / "graphs/99.pt").write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            validate_prepared(prepared)
+
+    def test_auto_mode_never_selects_a_partial_retrieval_cache(self):
+        prepared = self.prepared()
+        (prepared / "cached_graphs").mkdir()
+        (prepared / "cached_desc").mkdir()
+        shutil_graph = prepared / "graphs/0.pt"
+        (prepared / "cached_graphs/0.pt").write_bytes(shutil_graph.read_bytes())
+        (prepared / "cached_desc/0.txt").write_text("first only")
+        self.assertEqual(MedQAUSMLEDataset(path=str(prepared)).mode, "full")
+        with self.assertRaisesRegex(FileNotFoundError, "sample 1"):
+            MedQAUSMLEDataset(mode="2hop", path=str(prepared))
+
+    def test_edgeless_graph_receives_valid_self_loops(self):
+        graph = ensure_non_empty_edges(torch.ones((2, 1024)), torch.empty((2, 0), dtype=torch.long),
+                                       torch.empty((0, 1024)), torch.ones(1024))
+        self.assertEqual(graph.edge_index.tolist(), [[0, 1], [0, 1]])
+        self.assertEqual(tuple(graph.question_edge.shape), (2, 1024))
+
+    def test_retrieval_keeps_parallel_edge_attributes_and_isolated_nodes(self):
+        graph = Data(x=torch.ones((3, 1024)), edge_index=torch.tensor([[0, 0], [1, 1]]),
+                     edge_attr=torch.stack([torch.ones(1024), torch.full((1024,), 2.0)]))
+        nodes = pd.DataFrame({"node_id": [0, 1, 2], "node_attr": ["first", "second", "isolated"]})
+        edges = pd.DataFrame({"src": [0, 0], "dst": [1, 1], "edge_attr": ["relation one", "relation two"]})
+        _, (result, desc) = retrive_on_graphs(graph, torch.ones(1024), nodes, edges, topk=3)
+        self.assertTrue((result.edge_attr == 2).all(dim=1).any())
+        self.assertIn("relation two", desc)
+        self.assertIn("isolated", desc)
+        self.assertLess(int(result.edge_index.max()), result.num_nodes)
+
+    def test_embedding_tokenization_is_batched_and_errors_propagate(self):
+        tokenizer = Mock(return_value={"input_ids": torch.ones((2, 3), dtype=torch.long),
+                                       "attention_mask": torch.ones((2, 3))})
+        model = Mock(return_value=torch.ones((2, 1024)))
+        result = sber_text2embedding(model, tokenizer, "cpu", ["a", "b", "c", "d"], batch_size=2)
+        self.assertEqual(tuple(result.shape), (4, 1024))
+        self.assertEqual(tokenizer.call_args_list[1].args[0], ["c", "d"])
+        model.side_effect = RuntimeError("CUDA out of memory")
+        with self.assertRaisesRegex(RuntimeError, "out of memory"):
+            sber_text2embedding(model, tokenizer, "cpu", ["a"], batch_size=1)
+
+    def test_archives_reject_traversal_before_writing(self):
+        archive = self.root / "evil.tar.gz"
+        with tarfile.open(archive, "w:gz") as bundle:
+            info = tarfile.TarInfo("../escaped")
+            info.size = 1
+            bundle.addfile(info, io.BytesIO(b"x"))
+        with self.assertRaisesRegex(ValueError, "Unsafe"):
+            restore_snapshot(archive, self.root / "extract")
+        raw_archive = self.root / "evil.zip"
+        with zipfile.ZipFile(raw_archive, "w") as bundle:
+            bundle.writestr("../escaped", b"x")
+        with self.assertRaisesRegex(ValueError, "Unsafe"):
+            obtain_raw(raw_archive, self.root / "raw-extract")
+        self.assertFalse((self.root / "escaped").exists())
+
+    def test_run_identity_allows_relocation_but_rejects_changed_data(self):
+        output = self.root / "run"
+        settings = {"prepared_sha256": "same", "checkpoint_names": {"last": "last.pth", "best": "best.pth"}}
+        initialize_run(output, settings)
+        (output / "last.pth").write_bytes(b"saved")
+        initialize_run(output, settings)
+        with self.assertRaisesRegex(ValueError, "settings/data"):
+            initialize_run(output, {**settings, "prepared_sha256": "different"})
+        with self.assertRaisesRegex(ValueError, "RESUME"):
+            initialize_run(output, settings, resume=False)
+
+    def test_drive_upload_snapshots_file_and_verifies_remote_update(self):
+        path = self.root / "last.pth"
+        path.write_bytes(b"checkpoint")
+        service = Mock()
+        service.files().update().next_chunk.return_value = (None, {"id": "remote"})
+        service.files().get().execute.return_value = {
+            "size": path.stat().st_size, "md5Checksum": checksum(path, "md5"), "parents": ["parent"],
+        }
+        with patch("src.utils.medqa_notebook.find_remote", return_value={"id": "remote", "md5Checksum": "old"}), \
+                patch("googleapiclient.http.MediaFileUpload") as media:
+            media.side_effect = lambda filename, **kwargs: self.assertEqual(Path(filename).read_bytes(), b"checkpoint")
+            DriveFolder(service, "parent").upload(path)
+        service.files().update.assert_called()
+
+    def test_sync_runs_while_child_is_quiet_and_nonzero_is_reported(self):
+        output = self.root / "run"
+        output.mkdir()
+        drive = Mock()
+        script = "from pathlib import Path; import time; Path('quiet.pth').write_bytes(b'checkpoint'); time.sleep(2.5)"
+        with patch("src.utils.medqa_notebook.subprocess.Popen", wraps=subprocess.Popen) as popen:
+            old_cwd = Path.cwd()
+            try:
+                import os
+                os.chdir(output)
+                run_training([sys.executable, "-c", script], output, drive, interval=0.1)
+            finally:
+                os.chdir(old_cwd)
+            drive.upload.assert_called_once_with(output / "quiet.pth")
+            self.assertEqual(popen.call_count, 1)
+        with self.assertRaisesRegex(RuntimeError, "code 7"):
+            run_training([sys.executable, "-c", "raise SystemExit(7)"], output, interval=0.1)
+
+    def test_training_accumulates_gradients_and_flushes_partial_window(self):
+        import train
+        from src.utils.config import parse_args_llama
+
+        class TinyDataset:
+            graph_type, prompt = "test", ""
+
+            def __getitem__(self, i):
+                return {"id": i, "label": "A"}
+
+            def get_idx_split(self):
+                return {"train": list(range(6)), "val": [6], "test": [7]}
+
+        class TinyModel(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.tensor(0.0))
+
+            def forward(self, batch):
+                return (self.weight - 1) ** 2
+
+            def print_trainable_params(self):
+                return 1, 1
+
+            def inference(self, batch):
+                return {"id": batch["id"], "label": batch["label"], "pred": ["A"]}
+
+        model = TinyModel()
+        windows = []
+
+        def observe_gradient(parameters, max_norm):
+            windows.append((model.weight.item(), model.weight.grad.item()))
+
+        with patch.object(sys, "argv", ["train.py", "--dataset", "medqa_usmle", "--batch_size", "2",
+                                       "--grad_steps", "2", "--num_epochs", "1", "--save_every_steps", "2",
+                                       "--output_dir", str(self.root / "train-output")]):
+            args = parse_args_llama()
+        with patch.dict(train.load_dataset, {"medqa_usmle": lambda **kwargs: TinyDataset()}), \
+                patch.dict(train.load_model, {"graph_llm": lambda **kwargs: model}), \
+                patch.dict(train.eval_funcs, {"medqa_usmle": lambda *args: 1.0}), \
+                patch.object(train, "wandb"), patch.object(train, "clip_grad_norm_", side_effect=observe_gradient), \
+                patch.object(train, "adjust_learning_rate"), patch.object(train, "_save_checkpoint"), \
+                patch.object(train, "_save_last_checkpoint") as save_last, \
+                patch.object(train, "_reload_best_model", return_value=model):
+            train.main(args)
+        self.assertEqual(len(windows), 2)
+        for weight, gradient in windows:
+            self.assertAlmostEqual(gradient, 2 * (weight - 1), places=5)
+        self.assertEqual(save_last.call_args_list[0].kwargs["step"], 2)
+        self.assertEqual(save_last.call_args_list[-1].kwargs["step"], 0)
+
+    def test_failed_optimizer_restore_does_not_resume_with_fresh_state(self):
+        from types import SimpleNamespace
+        from src.utils.ckpt import _load_last_checkpoint
+
+        args = SimpleNamespace(grad_steps=4)
+        optimizer = Mock()
+        optimizer.load_state_dict.side_effect = ValueError("incompatible optimizer")
+        with patch("src.utils.ckpt._checkpoint_path", return_value="saved.pth"), \
+                patch("src.utils.ckpt.os.path.isfile", return_value=True), \
+                patch("src.utils.ckpt.torch.load", return_value={
+                    "model": {}, "optimizer": {}, "config": args,
+                }):
+            with self.assertRaisesRegex(ValueError, "incompatible optimizer"):
+                _load_last_checkpoint(Mock(), optimizer, args)
+
+    def test_generated_notebooks_have_valid_cells_and_cli_arguments(self):
+        import ast
+        from notebook.generate_medqa_notebooks import notebook
+        from src.utils.config import parse_args_llama
+
+        for platform in ("kaggle", "colab"):
+            generated = notebook(platform)
+            nbformat.validate(nbformat.from_dict(generated))
+            path = Path(__file__).resolve().parents[1] / f"notebook/medqa_usmle_grag_{platform}.ipynb"
+            self.assertEqual(json.loads(path.read_text()), generated)
+            for i, cell in enumerate(generated["cells"]):
+                if cell["cell_type"] == "code":
+                    ast.parse("".join(cell["source"]), filename=f"{platform}:cell{i}")
+        with patch.object(sys, "argv", ["train.py", "--medqa_path", "/relocated", "--llm_revision", "pinned"]):
+            args = parse_args_llama()
+        self.assertEqual(args.medqa_path, "/relocated")
+        self.assertEqual(args.llm_revision, "pinned")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -35,7 +35,7 @@ def main(args):
     seed_everything(seed=args.seed)
     print(args)
 
-    dataset_kwargs = {"mode": args.medqa_mode} if args.dataset == "medqa_usmle" else {}
+    dataset_kwargs = {"mode": args.medqa_mode, "path": args.medqa_path} if args.dataset == "medqa_usmle" else {}
     dataset = load_dataset[args.dataset](**dataset_kwargs)
     idx_split = dataset.get_idx_split()
 
@@ -63,6 +63,10 @@ def main(args):
 
     # Step 5. Training
     steps_per_epoch = len(train_loader)
+    if steps_per_epoch == 0 or not val_dataset or not test_dataset:
+        raise ValueError("Training requires non-empty train/validation/test loaders; lower batch_size if needed.")
+    if args.grad_steps < 1:
+        raise ValueError("grad_steps must be positive.")
     num_training_steps = args.num_epochs * steps_per_epoch
     best_val_loss = float('inf')
     best_epoch = 0
@@ -82,6 +86,8 @@ def main(args):
             resume_epoch_loss = resume_state["epoch_loss"]
             resume_accum_loss = resume_state["accum_loss"]
             training_done = resume_state["training_done"]
+            if resume_step > steps_per_epoch or (resume_step < steps_per_epoch and resume_step % args.grad_steps):
+                raise ValueError("Resumed step is not a completed gradient-accumulation boundary.")
 
     initial_progress = min(num_training_steps, start_epoch * steps_per_epoch + resume_step)
     progress_bar = tqdm(range(num_training_steps), initial=initial_progress, mininterval=30.0)
@@ -101,6 +107,7 @@ def main(args):
             )
 
             model.train()
+            optimizer.zero_grad()
             if epoch == start_epoch and resume_step > 0:
                 epoch_loss = resume_epoch_loss
                 accum_loss = resume_accum_loss
@@ -112,27 +119,26 @@ def main(args):
                 if epoch == start_epoch and step < resume_step:
                     continue
 
-                optimizer.zero_grad()
                 loss = model(batch)
-                loss.backward()
-
-                clip_grad_norm_(optimizer.param_groups[0]['params'], 0.1)
-
-                if (step + 1) % args.grad_steps == 0:
-                    adjust_learning_rate(optimizer.param_groups[0], args.lr, step / steps_per_epoch + epoch, args)
-
-                optimizer.step()
+                window_size = min(args.grad_steps, steps_per_epoch - (step // args.grad_steps) * args.grad_steps)
+                (loss / window_size).backward()
                 epoch_loss, accum_loss = epoch_loss + loss.item(), accum_loss + loss.item()
 
-                if (step + 1) % args.grad_steps == 0:
+                update_step = (step + 1) % args.grad_steps == 0 or step + 1 == steps_per_epoch
+                if update_step:
+                    clip_grad_norm_(optimizer.param_groups[0]['params'], 0.1)
+                    adjust_learning_rate(optimizer.param_groups[0], args.lr, step / steps_per_epoch + epoch, args)
+                    optimizer.step()
+                    optimizer.zero_grad()
                     lr = optimizer.param_groups[0]["lr"]
                     wandb.log({'Lr': lr})
-                    wandb.log({'Accum Loss': accum_loss / args.grad_steps})
+                    wandb.log({'Accum Loss': accum_loss / window_size})
                     accum_loss = 0.0
 
                 progress_bar.update(1)
 
-                if save_every_steps > 0 and (step + 1) % save_every_steps == 0 and (step + 1) < steps_per_epoch:
+                if (save_every_steps > 0 and update_step
+                        and (step + 1) % save_every_steps == 0 and (step + 1) < steps_per_epoch):
                     _save_last_checkpoint(
                         model,
                         optimizer,

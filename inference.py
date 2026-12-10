@@ -27,7 +27,7 @@ def main(args):
     seed_everything(seed=seed)
     print(args)
 
-    dataset_kwargs = {"mode": args.medqa_mode} if args.dataset == "medqa_usmle" else {}
+    dataset_kwargs = {"mode": args.medqa_mode, "path": args.medqa_path} if args.dataset == "medqa_usmle" else {}
     dataset = load_dataset[args.dataset](**dataset_kwargs)
     idx_split = dataset.get_idx_split()
 

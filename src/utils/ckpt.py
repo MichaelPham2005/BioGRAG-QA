@@ -121,12 +121,12 @@ def _load_last_checkpoint(model, optimizer, args):
         return None
     print(f"Resuming training state from {path}.")
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    saved_args = checkpoint.get("config")
+    if saved_args is not None and getattr(saved_args, "grad_steps", 1) != args.grad_steps:
+        raise ValueError("Checkpoint grad_steps differs; restore the original accumulation settings.")
     model.load_state_dict(checkpoint["model"], strict=False)
     if "optimizer" in checkpoint:
-        try:
-            optimizer.load_state_dict(checkpoint["optimizer"])
-        except Exception as exc:
-            print(f"Warning: could not restore optimizer state ({exc}); continuing with fresh optimizer.")
+        optimizer.load_state_dict(checkpoint["optimizer"])
     _restore_rng_state(checkpoint.get("rng_state"))
     return {
         "epoch": int(checkpoint.get("epoch", 0)),

@@ -27,6 +27,7 @@ def parse_args_llama():
     # LLM related
     parser.add_argument("--llm_model_name", type=str, default='7b')
     parser.add_argument("--llm_model_path", type=str, default='')
+    parser.add_argument("--llm_revision", type=str, default='main')
     parser.add_argument("--llm_frozen", type=str, default='True')
     parser.add_argument("--load_in_4bit", type=str, default='False')
     parser.add_argument("--llm_num_virtual_tokens", type=int, default=10)
@@ -36,6 +37,7 @@ def parse_args_llama():
 
     # Dataset / retrieval mode (used by medqa_usmle)
     parser.add_argument("--medqa_mode", type=str, default='auto')
+    parser.add_argument("--medqa_path", type=str, default='dataset/medqa_usmle')
     parser.add_argument("--wandb_mode", type=str, default='online')
     parser.add_argument("--resume", type=str, default='False')
     parser.add_argument("--save_every_steps", type=int, default=500)

@@ -26,12 +26,22 @@ class MedQAUSMLEDataset(Dataset):
             self.records = [json.loads(line) for line in f]
 
         if mode == "auto":
-            has_cached = (self.path / "cached_graphs" / "0.pt").is_file() and (self.path / "cached_desc" / "0.txt").is_file()
+            has_cached = all(
+                (self.path / "cached_graphs" / f"{i}.pt").is_file()
+                and (self.path / "cached_desc" / f"{i}.txt").is_file()
+                for i in range(len(self.records))
+            ) and bool(self.records)
             self.mode = "2hop" if has_cached else "full"
         else:
             if mode not in ("full", "2hop"):
                 raise ValueError(f"Unsupported medqa_usmle mode '{mode}'. Choose 'auto', 'full', or '2hop'.")
             self.mode = mode
+        graph_folder = "cached_graphs" if self.mode == "2hop" else "graphs"
+        for i in range(len(self.records)):
+            if not (self.path / graph_folder / f"{i}.pt").is_file():
+                raise FileNotFoundError(f"Incomplete MedQA {self.mode} cache at sample {i}.")
+            if self.mode == "2hop" and not (self.path / "cached_desc" / f"{i}.txt").is_file():
+                raise FileNotFoundError(f"Missing MedQA retrieved description at sample {i}.")
 
     def __len__(self):
         return len(self.records)
