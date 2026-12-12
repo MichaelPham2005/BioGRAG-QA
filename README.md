@@ -222,6 +222,15 @@ atomic checkpoint before transfer and verify Drive MD5/size/parent.
 Do not run concurrent writers to one run folder. A hard runtime termination can lose
 work since the last completed checkpoint upload.
 
+MedQA checkpoints use short names within each run: **`last.pt`** for the latest resumable
+state and **`checkpoint_best.pt`** for the best validation result used in evaluation.
+Keep both; they are not duplicate archives. Drive sync includes `.pt` files and updates
+each filename in place. The notebooks accept the previous long `.pth` names when restoring
+and migrate filename-only changes in `run.json`, while still rejecting changed data/settings.
+Local legacy checkpoint files are renamed when restored/loaded. Stop an old training session
+before renaming its Drive copies; otherwise its old code can recreate the long filenames.
+This filename compatibility does not make v2 caches/checkpoints compatible with v3 data.
+
 For local preprocessing with the official extracted `medqa_usmle/` and `ddb/` folders:
 
 ```bash

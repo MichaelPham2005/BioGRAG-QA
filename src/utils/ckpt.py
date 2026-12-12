@@ -19,6 +19,14 @@ def print_trainable_params(model):
 
 
 def _checkpoint_path(args, suffix):
+    if args.dataset == "medqa_usmle" and suffix in ("best", "last"):
+        os.makedirs(f'{args.output_dir}/{args.dataset}', exist_ok=True)
+        name = "checkpoint_best.pt" if suffix == "best" else "last.pt"
+        return f'{args.output_dir}/{args.dataset}/{name}'
+    return _legacy_checkpoint_path(args, suffix)
+
+
+def _legacy_checkpoint_path(args, suffix):
     os.makedirs(f'{args.output_dir}/{args.dataset}', exist_ok=True)
     return (
         f'{args.output_dir}/{args.dataset}/'
@@ -28,6 +36,16 @@ def _checkpoint_path(args, suffix):
         f'patience_{args.patience}_num_epochs_{args.num_epochs}_seed{args.seed}_'
         f'checkpoint_{suffix}.pth'
     )
+
+
+def _checkpoint_load_path(args, suffix):
+    path = _checkpoint_path(args, suffix)
+    if not os.path.isfile(path) and getattr(args, "dataset", None) == "medqa_usmle":
+        legacy = _legacy_checkpoint_path(args, suffix)
+        if os.path.isfile(legacy):
+            os.replace(legacy, path)
+            print(f"Renamed legacy checkpoint: {legacy} -> {path}")
+    return path
 
 
 def _extract_trainable_state_dict(model):
@@ -114,8 +132,8 @@ def _save_last_checkpoint(
 
 
 def _load_last_checkpoint(model, optimizer, args):
-    """Load resumable checkpoint_last.pth if present; return None otherwise."""
-    path = _checkpoint_path(args, "last")
+    """Load the latest resumable checkpoint, migrating a legacy filename if needed."""
+    path = _checkpoint_load_path(args, "last")
     if not os.path.isfile(path):
         print(f"No resumable checkpoint found at {path}; starting fresh.")
         return None
@@ -141,7 +159,7 @@ def _load_last_checkpoint(model, optimizer, args):
 
 def _reload_best_model(model, args):
     """Load the best checkpoint for evaluation."""
-    checkpoint_path = _checkpoint_path(args, "best")
+    checkpoint_path = _checkpoint_load_path(args, "best")
     print("Loading checkpoint from {}.".format(checkpoint_path))
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model.load_state_dict(checkpoint["model"], strict=False)

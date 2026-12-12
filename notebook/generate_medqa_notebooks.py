@@ -386,7 +386,7 @@ def notebook(platform):
         cell("code", """
             from transformers import AutoConfig, AutoTokenizer
             from src.utils.medqa_notebook import initialize_run, atomic_json
-            from src.utils.ckpt import _checkpoint_path
+            from src.utils.ckpt import _checkpoint_path, _legacy_checkpoint_path
             from src.utils.config import parse_args_llama
 
             if run_drive and RESUME:
@@ -416,7 +416,10 @@ def notebook(platform):
                 "model_revision": MODEL_REVISION,
                 "checkpoint_names": {suffix: Path(_checkpoint_path(args, suffix)).name for suffix in ("last", "best")},
             }
-            initialize_run(OUT_SUBDIR, signature, run_drive, RESUME)
+            legacy_checkpoint_names = {
+                suffix: Path(_legacy_checkpoint_path(args, suffix)).name for suffix in ("last", "best")
+            }
+            initialize_run(OUT_SUBDIR, signature, run_drive, RESUME, legacy_checkpoint_names)
             print("Resolved preprocessing configuration:", json.dumps(metadata["config"], indent=2))
             print("Resolved training configuration:")
             display(pd.DataFrame(sorted(vars(args).items()), columns=["setting", "value"]))
@@ -455,7 +458,12 @@ def notebook(platform):
 
             Drive sync runs on a timer even when training emits no logs. Each atomic checkpoint
             is copied before transfer and verified against Drive MD5/size. Resume includes optimizer
-            and RNG state. L4 accumulates two microbatches of two examples per optimizer update;
+            and RNG state. `last.pt` is the latest resumable state; `checkpoint_best.pt` is selected
+            by validation loss for evaluation. Both are retained and updated in place.
+            Older long filenames are accepted during restore; filename-only manifest migration
+            does not permit changes to data or training settings. Stop older training sessions
+            before renaming their Drive files so they cannot recreate the old names.
+            L4 accumulates two microbatches of two examples per optimizer update;
             mid-epoch saves occur only at completed accumulation boundaries.
             L4 saves every 12 microbatches (24 examples), maintaining the previous example cadence.
             If OOM occurs, lower batches explicitly; no silent automatic retries change your experiment.

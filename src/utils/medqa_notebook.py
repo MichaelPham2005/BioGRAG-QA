@@ -296,34 +296,52 @@ def restore_snapshot(archive, prepared):
     return validate_prepared(prepared)
 
 
-def initialize_run(output, settings, drive=None, resume=True):
+def initialize_run(output, settings, drive=None, resume=True, legacy_checkpoint_names=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
+    legacy_checkpoint_names = legacy_checkpoint_names or {}
+    checkpoint_names = settings["checkpoint_names"]
+    remote_names = set(checkpoint_names.values()) | set(legacy_checkpoint_names.values())
+    has_checkpoints = any(output.glob("*.pth")) or any(output.glob("*.pt"))
     manifest = output / "run.json"
     if drive and resume:
         drive.download("run.json", manifest)
     if drive and not resume and any(
-        find_remote(drive.service, name, drive.folder_id) for name in settings["checkpoint_names"].values()
+        find_remote(drive.service, name, drive.folder_id) for name in remote_names
     ):
         raise ValueError("Remote checkpoints require RESUME=True or a new run name.")
     if manifest.exists():
-        if json.loads(manifest.read_text()) != settings:
+        saved = json.loads(manifest.read_text())
+        renamed_only = (
+            bool(legacy_checkpoint_names)
+            and saved.get("checkpoint_names") == legacy_checkpoint_names
+            and {**saved, "checkpoint_names": checkpoint_names} == settings
+        )
+        if saved != settings and not renamed_only:
             raise ValueError("Run settings/data changed; choose a new RUN_OWNER or restore original settings.")
-        if not resume and any(output.glob("*.pth")):
+        if not resume and has_checkpoints:
             raise ValueError("Existing checkpoints require RESUME=True or a new run name.")
     else:
-        if any(output.glob("*.pth")):
+        if has_checkpoints:
             raise ValueError("Existing checkpoints are missing run.json.")
         if drive:
-            for suffix in ("last", "best"):
-                if find_remote(drive.service, settings["checkpoint_names"][suffix], drive.folder_id):
+            for name in remote_names:
+                if find_remote(drive.service, name, drive.folder_id):
                     raise ValueError("Remote checkpoints exist; restore their run.json before continuing.")
-        atomic_json(settings, manifest)
-        if drive:
-            drive.upload(manifest)
+    for suffix, old_name in legacy_checkpoint_names.items():
+        old_path, new_path = output / old_name, output / checkpoint_names[suffix]
+        if old_path != new_path and old_path.exists():
+            if new_path.exists():
+                raise ValueError(f"Both legacy and renamed checkpoints exist: {old_name}, {new_path.name}. Resolve them first.")
+            os.replace(old_path, new_path)
+            print(f"Renamed legacy checkpoint: {old_name} -> {new_path.name}", flush=True)
     if drive and resume:
-        for name in settings["checkpoint_names"].values():
-            drive.download(name, output / name)
+        for suffix, name in checkpoint_names.items():
+            if not drive.download(name, output / name) and suffix in legacy_checkpoint_names:
+                drive.download(legacy_checkpoint_names[suffix], output / name)
+    atomic_json(settings, manifest)
+    if drive:
+        drive.upload(manifest)
 
 
 def run_training(command, output, drive=None, interval=120):
@@ -334,7 +352,7 @@ def run_training(command, output, drive=None, interval=120):
 
     def sync():
         if drive:
-            for pattern in ("*.pth", "*.csv", "*.metrics.json"):
+            for pattern in ("*.pt", "*.pth", "*.csv", "*.metrics.json"):
                 for path in sorted(output.glob(pattern)):
                     stamp = (path.stat().st_mtime_ns, path.stat().st_size)
                     if synced.get(path.name) != stamp:

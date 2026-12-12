@@ -497,14 +497,78 @@ class MedQATests(unittest.TestCase):
 
     def test_run_identity_allows_relocation_but_rejects_changed_data(self):
         output = self.root / "run"
-        settings = {"prepared_sha256": "same", "checkpoint_names": {"last": "last.pth", "best": "best.pth"}}
+        settings = {"prepared_sha256": "same", "checkpoint_names": {"last": "last.pt", "best": "checkpoint_best.pt"}}
         initialize_run(output, settings)
-        (output / "last.pth").write_bytes(b"saved")
+        (output / "last.pt").write_bytes(b"saved")
         initialize_run(output, settings)
         with self.assertRaisesRegex(ValueError, "settings/data"):
             initialize_run(output, {**settings, "prepared_sha256": "different"})
         with self.assertRaisesRegex(ValueError, "RESUME"):
             initialize_run(output, settings, resume=False)
+
+    def test_checkpoint_filename_migration_restores_old_and_manually_renamed_drive_files(self):
+        names = {"last": "last.pt", "best": "checkpoint_best.pt"}
+        legacy = {suffix: f"model_name_legacy_checkpoint_{suffix}.pth" for suffix in names}
+        settings = {"prepared_sha256": "same", "checkpoint_names": names}
+        saved = {**settings, "checkpoint_names": legacy}
+        for storage in ("legacy", "renamed", "local"):
+            with self.subTest(storage=storage):
+                output = self.root / storage
+                output.mkdir()
+                remote = {"run.json": json.dumps(saved).encode()}
+                for suffix in names:
+                    name = names[suffix] if storage == "renamed" else legacy[suffix]
+                    if storage == "local":
+                        (output / name).write_bytes(suffix.encode())
+                    else:
+                        remote[name] = suffix.encode()
+
+                def download(name, destination):
+                    if name not in remote:
+                        return False
+                    Path(destination).write_bytes(remote[name])
+                    return True
+
+                drive = Mock()
+                drive.download.side_effect = download
+                initialize_run(output, settings, drive, legacy_checkpoint_names=legacy)
+                self.assertEqual(json.loads((output / "run.json").read_text()), settings)
+                for suffix, name in names.items():
+                    self.assertEqual((output / name).read_bytes(), suffix.encode())
+                    self.assertFalse((output / legacy[suffix]).exists())
+                drive.upload.assert_called_once_with(output / "run.json")
+                with self.assertRaisesRegex(ValueError, "settings/data"):
+                    initialize_run(output, {**settings, "prepared_sha256": "changed"}, drive,
+                                   legacy_checkpoint_names=legacy)
+
+    def test_medqa_short_checkpoint_saving_and_legacy_loading_preserve_training_state(self):
+        from src.utils.config import parse_args_llama
+        from src.utils.ckpt import (
+            _checkpoint_path, _legacy_checkpoint_path, _load_last_checkpoint,
+            _reload_best_model, _save_checkpoint, _save_last_checkpoint,
+        )
+        with patch.object(sys, "argv", ["train.py", "--dataset", "medqa_usmle",
+                                       "--output_dir", str(self.root / "checkpoints")]):
+            args = parse_args_llama()
+        model = torch.nn.Linear(1, 1)
+        optimizer = torch.optim.AdamW(model.parameters())
+        expected = model.weight.detach().clone()
+        _save_checkpoint(model, optimizer, 1, args, is_best=True)
+        _save_last_checkpoint(model, optimizer, 2, 4, 0.62, 1, 2.0, 0.0, False, args)
+        folder = Path(args.output_dir) / args.dataset
+        self.assertEqual({path.name for path in folder.iterdir()}, {"checkpoint_best.pt", "last.pt"})
+        for suffix in ("best", "last"):
+            Path(_checkpoint_path(args, suffix)).rename(_legacy_checkpoint_path(args, suffix))
+        with torch.no_grad():
+            model.weight.zero_()
+        state = _load_last_checkpoint(model, optimizer, args)
+        self.assertEqual((state["epoch"], state["step"], state["training_done"]), (2, 4, False))
+        torch.testing.assert_close(model.weight, expected)
+        with torch.no_grad():
+            model.weight.zero_()
+        _reload_best_model(model, args)
+        torch.testing.assert_close(model.weight, expected)
+        self.assertEqual({path.name for path in folder.iterdir()}, {"checkpoint_best.pt", "last.pt"})
 
     def test_drive_upload_snapshots_file_and_verifies_remote_update(self):
         path = self.root / "last.pth"
@@ -524,7 +588,9 @@ class MedQATests(unittest.TestCase):
         output = self.root / "run"
         output.mkdir()
         drive = Mock()
-        script = "from pathlib import Path; import time; Path('quiet.pth').write_bytes(b'checkpoint'); time.sleep(2.5)"
+        script = ("from pathlib import Path; import time; "
+                  "Path('last.pt').write_bytes(b'checkpoint'); "
+                  "Path('quiet.pth').write_bytes(b'legacy'); time.sleep(2.5)")
         with patch("src.utils.medqa_notebook.subprocess.Popen", wraps=subprocess.Popen) as popen:
             old_cwd = Path.cwd()
             try:
@@ -533,7 +599,9 @@ class MedQATests(unittest.TestCase):
                 run_training([sys.executable, "-c", script], output, drive, interval=0.1)
             finally:
                 os.chdir(old_cwd)
-            drive.upload.assert_called_once_with(output / "quiet.pth")
+            self.assertEqual(drive.upload.call_count, 2)
+            drive.upload.assert_any_call(output / "last.pt")
+            drive.upload.assert_any_call(output / "quiet.pth")
             self.assertEqual(popen.call_count, 1)
         with self.assertRaisesRegex(RuntimeError, "code 7"):
             run_training([sys.executable, "-c", "raise SystemExit(7)"], output, interval=0.1)
