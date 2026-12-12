@@ -242,6 +242,22 @@ The notebooks now call the local ZIP setting `LOCAL_MEDQA_ARCHIVE`; when moving 
 from an older notebook, copy the previous `LOCAL_QAGNN_ARCHIVE` value to that variable.
 Existing preprocessing caches, run folders and checkpoints are unchanged.
 
+New caches use **pipeline v3, `compact-fp16` storage**: node/relation features are saved
+as FP16, and question features are stored once in `q_embs.pt` and reconstructed as FP32
+when loading. FP16 rounding is not lossless; this is a distinct preprocessing profile.
+The manifest records both pipeline version and graph storage format, and rejects older
+or incompatible caches, including during Drive snapshot restoration.
+
+Readable cache names now look like
+`medqa-usmle_v3_compact-fp16_smoke50_union-full_embed-batch16_topk20_hops2_entities10`.
+`smoke50` becomes `all-splits` for full data; `union-full`/`union-2hop` identifies the graph
+mode. Run names additionally label the training batch and accumulation, e.g.
+`_llama2_qlora_seed3_l4_train-batch2_accum2`. These names apply to local paths and Drive
+backup names. Old `v2_...` backups and checkpoints remain untouched but are **not reused**
+by the new workflow. Rerun from section 2 to build a new cache/run; do not rename old
+artifacts into the new paths. Compact storage does not guarantee that the complete
+workflow fits Kaggle's disk quota or reduce reconstructed training tensors' RAM/VRAM.
+
 Only load trusted MedQA-USMLE graph pickles from the upstream source and your own trusted checkpoints.
 Focused validation: `python -m unittest discover -s tests -p 'test_medqa_workflow.py' -v`.
 These tests use synthetic MedQA-USMLE fixtures in the upstream QA-GNN archive format and mocked Drive transfers;

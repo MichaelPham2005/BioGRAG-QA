@@ -12,7 +12,8 @@ from tqdm import tqdm
 from src.utils.medqa_notebook import checksum
 
 DEFAULT_PATH = "dataset/medqa_usmle"
-PIPELINE_VERSION = 2
+PIPELINE_VERSION = 3
+GRAPH_STORAGE_FORMAT = "compact-fp16"
 EXPECTED_SPLITS = {"train": 10178, "val": 1272, "test": 1273}
 DDB_RELATIONS = [
     "belongs to the category of",
@@ -133,7 +134,8 @@ def source_config(data_root, limit_per_split, mode, embedding_batch_size, topk, 
         for folder, suffix in (("statement", "statement.jsonl"), ("graph", "graph.adj.pk"))
     ]
     return {
-        "pipeline_version": PIPELINE_VERSION, "mode": mode,
+        "pipeline_version": PIPELINE_VERSION, "graph_storage_format": GRAPH_STORAGE_FORMAT,
+        "mode": mode,
         "limit_per_split": limit_per_split, "embedding_model": "sentence-transformers/all-roberta-large-v1",
         "embedding_revision": embedding_revision,
         "embedding_batch_size": embedding_batch_size, "topk": topk, "k": k,
@@ -147,6 +149,8 @@ def validate_prepared(out_dir, config=None, verify_checksums=True):
     metadata = json.loads((out_path / "prepared.json").read_text())
     if metadata["config"]["pipeline_version"] != PIPELINE_VERSION:
         raise ValueError("Obsolete MedQA cache; use a fresh output directory.")
+    if metadata["config"].get("graph_storage_format") != GRAPH_STORAGE_FORMAT:
+        raise ValueError("Incompatible MedQA graph storage format; use a fresh output directory.")
     if config is not None and metadata["config"] != config:
         raise ValueError("MedQA preprocessing configuration/source changed; use a fresh output directory.")
     records = [json.loads(line) for line in (out_path / "questions.jsonl").read_text().splitlines()]

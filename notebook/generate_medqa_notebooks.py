@@ -128,6 +128,9 @@ def notebook(platform):
             `full` preserves each MedQA-USMLE question's complete union of already-extracted subgraphs.
             `2hop` additionally applies GRAG retrieval; it is a different experiment.
             Smoke/full and graph modes use separate caches and run folders.
+            Cache names include the pipeline version and `compact-fp16` storage format.
+            Version 2 caches/backups are left untouched and are not reused. This starts a new
+            preprocessing/training profile; do not rename old caches or checkpoints into it.
             Use a stable `RUN_OWNER` for collaborators or a new experiment. Changing saved settings
             stops rather than silently resuming a different run. `USE_DRIVE=False` disables all
             remote restore/backup explicitly. GPU training has not been run by the generator.
@@ -143,6 +146,7 @@ def notebook(platform):
             from huggingface_hub import HfApi, hf_hub_download
             from src.utils.medqa_notebook import (connect_drive, resolve_folder, ensure_folder,
                                                   DriveFolder, checksum, gpu_profile)
+            from src.dataset.preprocess.medqa_usmle import PIPELINE_VERSION, GRAPH_STORAGE_FORMAT
 
             def get_secret(name):
                 value = os.environ.get(name) or platform_secret(name)
@@ -177,8 +181,10 @@ def notebook(platform):
             import re
             if MEDQA_MODE not in ("full", "2hop") or not re.fullmatch(r"[A-Za-z0-9_-]*", RUN_OWNER):
                 raise ValueError("Invalid graph mode or RUN_OWNER.")
-            PROFILE = f"v2_{{'smoke50' if SMOKE_TEST else 'full'}}_{{MEDQA_MODE}}_b{{EMBEDDING_BATCH_SIZE}}_t{{TOPK}}_k{{K}}_e{{TOPK_ENTITY}}"
-            RUN_NAME = (PROFILE + f"_llama2_qlora_seed3_{{GPU_PROFILE['name']}}_b{{BATCH_SIZE}}_a{{GRAD_STEPS}}"
+            PROFILE = (f"medqa-usmle_v{{PIPELINE_VERSION}}_{{GRAPH_STORAGE_FORMAT}}"
+                       f"_{{'smoke50' if SMOKE_TEST else 'all-splits'}}_union-{{MEDQA_MODE}}"
+                       f"_embed-batch{{EMBEDDING_BATCH_SIZE}}_topk{{TOPK}}_hops{{K}}_entities{{TOPK_ENTITY}}")
+            RUN_NAME = (PROFILE + f"_llama2_qlora_seed3_{{GPU_PROFILE['name']}}_train-batch{{BATCH_SIZE}}_accum{{GRAD_STEPS}}"
                         + ("_" + RUN_OWNER if RUN_OWNER else ""))
             LOCAL_MEDQA = ROOT / "output" / "medqa-prepared" / PROFILE
             LOCAL_OUT = ROOT / "output" / "medqa-runs" / RUN_NAME

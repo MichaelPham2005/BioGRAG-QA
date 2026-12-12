@@ -21,6 +21,7 @@ from src.dataset.medqa_usmle import MedQAUSMLEDataset
 from src.dataset.preprocess.medqa_usmle import (
     _decode_unioned_question_graph, checksum, ensure_non_empty_edges,
     format_medqa_question, source_config, step_one, step_two, validate_prepared,
+    PIPELINE_VERSION, GRAPH_STORAGE_FORMAT,
 )
 from src.utils.graph_retrieval import retrive_on_graphs
 from src.utils.lm_modeling import sber_text2embedding
@@ -144,6 +145,70 @@ class MedQATests(unittest.TestCase):
         (prepared / "graphs/99.pt").write_bytes(b"stale")
         with self.assertRaisesRegex(ValueError, "stale"):
             validate_prepared(prepared)
+
+    def test_legacy_or_incompatible_storage_caches_cannot_be_reused_or_backed_up(self):
+        prepared = self.prepared()
+        manifest = prepared / "prepared.json"
+        metadata = json.loads(manifest.read_text())
+        original_config = metadata["config"].copy()
+        cases = [
+            ({key: value for key, value in original_config.items()
+              if key != "graph_storage_format"} | {"pipeline_version": 2}, "Obsolete"),
+            ({key: value for key, value in original_config.items()
+              if key != "graph_storage_format"}, "storage format"),
+            (original_config | {"graph_storage_format": "fp32"}, "storage format"),
+        ]
+        for index, (config, message) in enumerate(cases):
+            with self.subTest(config=config):
+                metadata["config"] = config
+                atomic_json(metadata, manifest)
+                with self.assertRaisesRegex(ValueError, message):
+                    validate_prepared(prepared)
+                with self.assertRaisesRegex(ValueError, message):
+                    write_snapshot(prepared, self.root / "invalid.tar.gz")
+                self.assertFalse((self.root / "invalid.tar.gz").exists())
+                archive = self.root / f"incompatible-{index}.tar.gz"
+                with tarfile.open(archive, "w:gz") as bundle:
+                    for name in ["prepared.json", *metadata["files"]]:
+                        bundle.add(prepared / name, arcname=name)
+                with self.assertRaisesRegex(ValueError, message):
+                    restore_snapshot(archive, self.root / f"restored-{index}")
+
+    def test_notebook_cache_and_run_paths_separate_compact_storage_from_legacy_profiles(self):
+        import ast
+        from notebook.generate_medqa_notebooks import notebook
+
+        for platform in ("kaggle", "colab"):
+            cells = notebook(platform)["cells"]
+            config_source = next("".join(cell["source"]) for cell in cells
+                                 if cell["cell_type"] == "code" and "PROFILE =" in "".join(cell["source"]))
+            archive_source = next("".join(cell["source"]) for cell in cells
+                                  if cell["cell_type"] == "code" and "\nARCHIVE =" in "".join(cell["source"]))
+            names = {"PROFILE", "RUN_NAME", "LOCAL_MEDQA", "LOCAL_OUT", "ARCHIVE"}
+            assignments = [node for source in (config_source, archive_source)
+                           for node in ast.parse(source).body
+                           if isinstance(node, ast.Assign)
+                           and any(isinstance(target, ast.Name) and target.id in names for target in node.targets)]
+            program = compile(ast.Module(body=assignments, type_ignores=[]), "profile-paths", "exec")
+            paths = set()
+            for smoke, mode in ((True, "full"), (False, "full"), (True, "2hop")):
+                namespace = dict(
+                    ROOT=self.root, BASE=self.root, PIPELINE_VERSION=PIPELINE_VERSION,
+                    GRAPH_STORAGE_FORMAT=GRAPH_STORAGE_FORMAT, SMOKE_TEST=smoke, MEDQA_MODE=mode,
+                    EMBEDDING_BATCH_SIZE=16, TOPK=20, K=2, TOPK_ENTITY=10,
+                    GPU_PROFILE={"name": "l4"}, BATCH_SIZE=2, GRAD_STEPS=2, RUN_OWNER="",
+                )
+                exec(program, namespace)
+                expected = (f"medqa-usmle_v{PIPELINE_VERSION}_compact-fp16"
+                            f"_{'smoke50' if smoke else 'all-splits'}_union-{mode}"
+                            "_embed-batch16_topk20_hops2_entities10")
+                self.assertEqual(namespace["LOCAL_MEDQA"].name, expected)
+                self.assertEqual(namespace["ARCHIVE"].name, f"prepared_{expected}.tar.gz")
+                self.assertTrue(namespace["LOCAL_OUT"].name.endswith("_l4_train-batch2_accum2"))
+                self.assertNotEqual(namespace["ARCHIVE"].name,
+                                    f"prepared_v2_{'smoke50' if smoke else 'full'}_{mode}_b16_t20_k2_e10.tar.gz")
+                paths.add(namespace["LOCAL_MEDQA"])
+            self.assertEqual(len(paths), 3)
 
     def test_statistics_measure_topology_balance_memory_and_duplicate_content(self):
         prepared = self.prepared()
