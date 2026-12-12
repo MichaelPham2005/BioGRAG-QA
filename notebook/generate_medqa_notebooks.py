@@ -14,6 +14,7 @@ def cell(kind, source):
 
 def notebook(platform):
     base = "/kaggle/working" if platform == "kaggle" else "/content"
+    scratch = "/tmp" if platform == "kaggle" else base
     title = "Kaggle" if platform == "kaggle" else "Google Colab"
     secrets_import = (
         "from kaggle_secrets import UserSecretsClient\nsecret_store = UserSecretsClient()\n"
@@ -95,6 +96,7 @@ def notebook(platform):
             import json
 
             BASE = Path("{base}")
+            SCRATCH = Path("{scratch}")
             ROOT = BASE / "BioGRAG-QA"
             BRANCH = "GNN-QA"
             if not ROOT.exists():
@@ -112,7 +114,7 @@ def notebook(platform):
                 sys.path.insert(0, str(ROOT))
             subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r",
                             str(ROOT / "notebook/requirements-medqa.txt")], check=True)
-            os.environ["HF_HOME"] = str(BASE / "hf-cache")
+            os.environ["HF_HOME"] = str(SCRATCH / "hf-cache")
             os.environ["TOKENIZERS_PARALLELISM"] = "false"
             os.environ["WANDB_MODE"] = "disabled"
             import torch
@@ -235,7 +237,7 @@ def notebook(platform):
             import pandas as pd
             from IPython.display import display
 
-            ARCHIVE = BASE / "medqa-cache" / ("prepared_" + PROFILE + ".tar.gz")
+            ARCHIVE = SCRATCH / "medqa-cache" / ("prepared_" + PROFILE + ".tar.gz")
             raw = None
             if not (LOCAL_MEDQA / "prepared.json").exists():
                 if LOCAL_MEDQA.exists() and any(LOCAL_MEDQA.iterdir()):
@@ -244,9 +246,9 @@ def notebook(platform):
                 if restored or ARCHIVE.exists():
                     restore_snapshot(ARCHIVE, LOCAL_MEDQA)
                 else:
-                    raw_directory = BASE / "medqa-raw"
+                    raw_directory = SCRATCH / "medqa-raw"
                     if not raw_directory.exists() or not any(raw_directory.iterdir()):
-                        obtain_raw(BASE / "medqa-cache/data_preprocessed_biomed.zip",
+                        obtain_raw(SCRATCH / "medqa-cache/data_preprocessed_biomed.zip",
                                    raw_directory, LOCAL_MEDQA_ARCHIVE, prep_drive)
                     raw = resolve_qagnn_data_dir(str(raw_directory))
             if raw is not None:
