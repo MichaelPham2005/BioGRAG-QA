@@ -315,6 +315,7 @@ def main(args):
     else:
         print("Resumed checkpoint already completed training; proceeding directly to test evaluation.")
 
+    has_trainable = optimizer is not None
     del optimizer
     gc.collect()
     if torch.cuda.is_available():
@@ -322,7 +323,7 @@ def main(args):
         torch.cuda.reset_peak_memory_stats()
 
     # Step 5. Evaluating
-    if optimizer is not None:
+    if has_trainable:
         model = _reload_best_model(model, args)
     model.eval()
     eval_output = []
@@ -340,7 +341,7 @@ def main(args):
     acc = eval_funcs[args.dataset](eval_output, path)
     print(f'Test Acc {acc}')
     wandb.log({'Test Acc': acc})
-    _write_sheet_summary(args, epoch_history, best_epoch=(best_epoch if optimizer is not None else None))
+    _write_sheet_summary(args, epoch_history, best_epoch=(best_epoch if has_trainable else None))
 
 
 if __name__ == "__main__":
