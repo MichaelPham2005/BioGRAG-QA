@@ -496,8 +496,9 @@ def notebook(platform):
                 result = json.loads(path.read_text())
                 print(path.name)
                 display(pd.DataFrame([{name: value for name, value in result.items() if name != "confusion"}]))
-                print("Confusion matrix: gold rows, predicted columns (including invalid):")
-                display(pd.DataFrame(result["confusion"]).T)
+                if "confusion" in result:
+                    print("Confusion matrix: gold rows, predicted columns (including invalid):")
+                    display(pd.DataFrame(result["confusion"]).T)
             print("Reference baselines (majority chosen on training only):")
             display(pd.DataFrame({
                 name: {"uniform_random_expected_accuracy": item["uniform_random_expected_accuracy"],
