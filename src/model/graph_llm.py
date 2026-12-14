@@ -4,7 +4,7 @@ import contextlib
 import torch
 import torch.nn as nn
 from src.model.gnn import load_gnn_model
-from src.model.llm import load_backbone_llm, select_autocast_dtype
+from src.model.llm import load_backbone_llm, prompt_template, select_autocast_dtype
 
 try:
     from torch_geometric.utils import scatter as _pyg_scatter
@@ -22,10 +22,6 @@ def scatter_mean(src: torch.Tensor, index: torch.Tensor, dim_size: int | None = 
     counts.index_add_(0, index, src.new_ones((src.size(0), 1)))
     return out / counts.clamp(min=1.0)
 
-BOS = '<s>[INST]'
-EOS_USER = '[/INST]'
-EOS = '</s>'
-
 IGNORE_INDEX = -100
 
 class GraphLLM(torch.nn.Module):
@@ -40,6 +36,7 @@ class GraphLLM(torch.nn.Module):
         self.max_new_tokens = args.max_new_tokens
 
         self.model, self.tokenizer = load_backbone_llm(args)
+        self.bos, self.eos_user, self.eos = prompt_template(args)
 
         self.graph_encoder = load_gnn_model[args.gnn_model_name](
             in_channels=args.gnn_in_dim,
@@ -95,9 +92,9 @@ class GraphLLM(torch.nn.Module):
         labels = self.tokenizer(samples["label"], add_special_tokens=False)
 
         # encode special tokens
-        eos_tokens = self.tokenizer(EOS, add_special_tokens=False)
-        eos_user_tokens = self.tokenizer(EOS_USER, add_special_tokens=False)
-        bos_embeds = self.word_embedding(self.tokenizer(BOS, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
+        eos_tokens = self.tokenizer(self.eos, add_special_tokens=False)
+        eos_user_tokens = self.tokenizer(self.eos_user, add_special_tokens=False)
+        bos_embeds = self.word_embedding(self.tokenizer(self.bos, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
         pad_embeds = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id).to(self.model.device)).unsqueeze(0)
 
         # encode graphs
@@ -151,8 +148,8 @@ class GraphLLM(torch.nn.Module):
         descriptions = self.tokenizer(samples["desc"], add_special_tokens=False)
 
         # encode special tokens
-        eos_user_tokens = self.tokenizer(EOS_USER, add_special_tokens=False)
-        bos_embeds = self.word_embedding(self.tokenizer(BOS, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
+        eos_user_tokens = self.tokenizer(self.eos_user, add_special_tokens=False)
+        bos_embeds = self.word_embedding(self.tokenizer(self.bos, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
         pad_embeds = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id).to(self.model.device)).unsqueeze(0)
 
         # encode graphs

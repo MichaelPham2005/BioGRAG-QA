@@ -7,9 +7,16 @@ from peft import (
     prepare_model_for_kbit_training,
 )
 
-BOS = '<s>[INST]'
-EOS_USER = '[/INST]'
-EOS = '</s>'
+def prompt_template(args):
+    """Return (BOS, EOS_USER, EOS) tokens matching the selected Llama family."""
+    name = getattr(args, "llm_model_name", "").lower()
+    if "llama3" in name:
+        return (
+            "<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n",
+            "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n",
+            "<|eot_id|>",
+        )
+    return "<s>[INST]", "[/INST]", "</s>"
 
 IGNORE_INDEX = -100
 
@@ -109,6 +116,7 @@ class LLM(torch.nn.Module):
         self.max_new_tokens = args.max_new_tokens
 
         self.model, self.tokenizer = load_backbone_llm(args)
+        self.bos, self.eos_user, self.eos = prompt_template(args)
         self.word_embedding = self.model.get_input_embeddings()
 
     @property
@@ -129,9 +137,9 @@ class LLM(torch.nn.Module):
         labels = self.tokenizer(samples["label"], add_special_tokens=False)
 
         # encode special tokens
-        eos_tokens = self.tokenizer(EOS, add_special_tokens=False)
-        eos_user_tokens = self.tokenizer(EOS_USER, add_special_tokens=False)
-        bos_embeds = self.word_embedding(self.tokenizer(BOS, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
+        eos_tokens = self.tokenizer(self.eos, add_special_tokens=False)
+        eos_user_tokens = self.tokenizer(self.eos_user, add_special_tokens=False)
+        bos_embeds = self.word_embedding(self.tokenizer(self.bos, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
         pad_embeds = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id).to(self.model.device)).unsqueeze(0)
 
         batch_size = len(samples['id'])
@@ -179,8 +187,8 @@ class LLM(torch.nn.Module):
         descriptions = self.tokenizer(samples["desc"], add_special_tokens=False)
 
         # encode special tokens
-        eos_user_tokens = self.tokenizer(EOS_USER, add_special_tokens=False)
-        bos_embeds = self.word_embedding(self.tokenizer(BOS, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
+        eos_user_tokens = self.tokenizer(self.eos_user, add_special_tokens=False)
+        bos_embeds = self.word_embedding(self.tokenizer(self.bos, add_special_tokens=False, return_tensors='pt').input_ids[0].to(self.model.device))
         pad_embeds = self.word_embedding(torch.tensor(self.tokenizer.pad_token_id).to(self.model.device)).unsqueeze(0)
 
         batch_size = len(samples['id'])

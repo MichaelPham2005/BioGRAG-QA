@@ -111,11 +111,13 @@ def _save_last_checkpoint(
     accum_loss,
     training_done,
     args,
+    epoch_elapsed_sec=0.0,
+    epoch_history=None,
 ):
     """Atomically save resumable mid-epoch or end-of-epoch training state."""
     save_obj = {
         "model": _extract_trainable_state_dict(model),
-        "optimizer": optimizer.state_dict(),
+        "optimizer": optimizer.state_dict() if optimizer is not None else {},
         "config": args,
         "epoch": epoch,
         "step": step,
@@ -124,6 +126,8 @@ def _save_last_checkpoint(
         "epoch_loss": epoch_loss,
         "accum_loss": accum_loss,
         "training_done": training_done,
+        "epoch_elapsed_sec": float(epoch_elapsed_sec),
+        "epoch_history": list(epoch_history or []),
         "rng_state": _capture_rng_state(),
     }
     path = _checkpoint_path(args, "last")
@@ -142,8 +146,10 @@ def _load_last_checkpoint(model, optimizer, args):
     saved_args = checkpoint.get("config")
     if saved_args is not None and getattr(saved_args, "grad_steps", 1) != args.grad_steps:
         raise ValueError("Checkpoint grad_steps differs; restore the original accumulation settings.")
+    if saved_args is not None and getattr(saved_args, "llm_frozen", None) != getattr(args, "llm_frozen", None):
+        raise ValueError("Checkpoint llm_frozen differs; do not mix frozen and LoRA checkpoints.")
     model.load_state_dict(checkpoint["model"], strict=False)
-    if "optimizer" in checkpoint:
+    if optimizer is not None and checkpoint.get("optimizer"):
         optimizer.load_state_dict(checkpoint["optimizer"])
     _restore_rng_state(checkpoint.get("rng_state"))
     return {
@@ -154,6 +160,8 @@ def _load_last_checkpoint(model, optimizer, args):
         "epoch_loss": float(checkpoint.get("epoch_loss", 0.0)),
         "accum_loss": float(checkpoint.get("accum_loss", 0.0)),
         "training_done": bool(checkpoint.get("training_done", False)),
+        "epoch_elapsed_sec": float(checkpoint.get("epoch_elapsed_sec", 0.0)),
+        "epoch_history": list(checkpoint.get("epoch_history", [])),
     }
 
 

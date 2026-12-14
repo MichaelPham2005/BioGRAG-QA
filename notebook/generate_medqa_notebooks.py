@@ -98,7 +98,7 @@ def notebook(platform):
             BASE = Path("{base}")
             SCRATCH = Path("{scratch}")
             ROOT = BASE / "BioGRAG-QA"
-            BRANCH = "GNN-QA"
+            BRANCH = "MedQA-myan"
             if not ROOT.exists():
                 subprocess.run(["git", "clone", "--branch", BRANCH,
                                 "https://github.com/MichaelPham2005/BioGRAG-QA.git", str(ROOT)], check=True)
@@ -156,8 +156,15 @@ def notebook(platform):
                     raise RuntimeError("Missing required secret: " + name)
                 return value
 
+            from src.model import llama_model_path
             os.environ["HF_TOKEN"] = get_secret("HF_TOKEN")
-            MODEL_ID = "meta-llama/Llama-2-7b-chat-hf"
+            MODEL_NAME = "graph_llm"  # "graph_llm" or "llm"
+            LLM_MODEL_NAME = "llama3_8b_instruct"  # "llama3_8b_instruct", "llama3_8b", or "7b_chat"
+            LLM_FROZEN = False  # True for frozen/zero-shot, False for QLoRA
+            SEED = 3
+            if LLM_MODEL_NAME not in llama_model_path or MODEL_NAME not in ("graph_llm", "llm"):
+                raise ValueError("Unsupported MODEL_NAME or LLM_MODEL_NAME.")
+            MODEL_ID = llama_model_path[LLM_MODEL_NAME]
             hf_hub_download(MODEL_ID, "config.json", token=os.environ["HF_TOKEN"])
             SMOKE_TEST = True
             MEDQA_MODE = "full"  # "full" or "2hop"
@@ -186,7 +193,8 @@ def notebook(platform):
             PROFILE = (f"medqa-usmle_v{{PIPELINE_VERSION}}_{{GRAPH_STORAGE_FORMAT}}"
                        f"_{{'smoke50' if SMOKE_TEST else 'all-splits'}}_union-{{MEDQA_MODE}}"
                        f"_embed-batch{{EMBEDDING_BATCH_SIZE}}_topk{{TOPK}}_hops{{K}}_entities{{TOPK_ENTITY}}")
-            RUN_NAME = (PROFILE + f"_llama2_qlora_seed3_{{GPU_PROFILE['name']}}_train-batch{{BATCH_SIZE}}_accum{{GRAD_STEPS}}"
+            tune_tag = "frozen" if LLM_FROZEN else "qlora"
+            RUN_NAME = (PROFILE + f"_{{MODEL_NAME}}_{{LLM_MODEL_NAME}}_{{tune_tag}}_seed{{SEED}}_{{GPU_PROFILE['name']}}_train-batch{{BATCH_SIZE}}_accum{{GRAD_STEPS}}"
                         + ("_" + RUN_OWNER if RUN_OWNER else ""))
             LOCAL_MEDQA = ROOT / "output" / "medqa-prepared" / PROFILE
             LOCAL_OUT = ROOT / "output" / "medqa-runs" / RUN_NAME
@@ -397,11 +405,11 @@ def notebook(platform):
             MODEL_REVISION = saved["model_revision"] if saved else HfApi().model_info(MODEL_ID).sha
             SETTINGS = {
                 "dataset": "medqa_usmle", "medqa_mode": MEDQA_MODE, "medqa_path": str(LOCAL_MEDQA),
-                "model_name": "graph_llm", "llm_model_name": "7b_chat", "llm_frozen": "False",
+                "model_name": MODEL_NAME, "llm_model_name": LLM_MODEL_NAME, "llm_frozen": str(LLM_FROZEN),
                 "load_in_4bit": "True", "num_epochs": 1 if SMOKE_TEST else 3,
                 "batch_size": BATCH_SIZE, "grad_steps": GRAD_STEPS, "eval_batch_size": EVAL_BATCH_SIZE,
                 "attn_implementation": ATTENTION, "tf32": str(TF32),
-                "lr": 1e-5, "max_txt_len": 1536, "max_new_tokens": 16, "seed": 3,
+                "lr": 1e-5, "max_txt_len": 1536, "max_new_tokens": 16, "seed": SEED,
                 "wandb_mode": "disabled", "resume": str(RESUME), "save_every_steps": 24 * GRAD_STEPS // 4,
                 "output_dir": str(LOCAL_OUT), "llm_revision": MODEL_REVISION,
             }

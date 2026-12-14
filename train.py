@@ -1,6 +1,10 @@
+import csv
+import json
 import os
+import time
 import wandb
 import gc
+from pathlib import Path
 from tqdm import tqdm
 import torch
 from torch.utils.data import DataLoader
@@ -19,6 +23,95 @@ from src.utils.ckpt import (
 from src.utils.collate import collate_fn
 from src.utils.seed import seed_everything
 from src.utils.lr_schedule import adjust_learning_rate
+
+
+def _format_hms(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}"
+
+
+def _write_sheet_summary(args, epoch_history, best_epoch=None):
+    """Write sheet_summary.csv and sheet_summary.metrics.json matching the tracking sheet."""
+    out_dir = Path(args.output_dir) / args.dataset
+    out_dir.mkdir(parents=True, exist_ok=True)
+    test_metrics_path = out_dir / "test_metrics.json"
+    test_metrics = json.loads(test_metrics_path.read_text(encoding="utf-8")) if test_metrics_path.exists() else {}
+    runtime_path = out_dir / "runtime.json"
+    runtime = json.loads(runtime_path.read_text(encoding="utf-8")) if runtime_path.exists() else {}
+    token_path = out_dir / "token-report.json"
+    token_report = json.loads(token_path.read_text(encoding="utf-8")) if token_path.exists() else {}
+
+    gpus = runtime.get("gpus", [])
+    gpu_str = f"{len(gpus)} x {gpus[0].replace('Tesla ', '')}" if gpus else ""
+    platform_str = "Kaggle" if "/kaggle/" in str(args.output_dir) else ("Colab" if "/content/" in str(args.output_dir) else "Local")
+    lora_used = "No" if str(getattr(args, "llm_frozen", "False")).lower() == "true" else "Yes"
+    mode = getattr(args, "medqa_mode", "full")
+    bfs_str = "Yes" if mode == "2hop" else "No"
+    acc = round(test_metrics["accuracy"] * 100, 2) if "accuracy" in test_metrics else ""
+    f1 = round(test_metrics["macro_f1"] * 100, 2) if "macro_f1" in test_metrics else ""
+
+    comment_obj = {}
+    if token_report:
+        comment_obj["target_overflow"] = sum(v.get("target_overflow", 0) for v in token_report.values())
+        comment_obj["context_overflow"] = sum(v.get("context_overflow", 0) for v in token_report.values())
+        comment_obj["descriptions_truncated"] = {k: v.get("description_truncated", 0) for k, v in token_report.items()}
+    if "invalid_outputs" in test_metrics:
+        comment_obj["invalid_outputs"] = test_metrics["invalid_outputs"]
+
+    rows = epoch_history or [{"epoch": 1, "running_time": "", "train_loss": "", "val_loss": ""}]
+    headers = [
+        "Notebook", "Hard-prompt BFS", "Objective", "Lora used ?", "Dataset",
+        "Platform", "GPU", "F1 Score", "Hit@1", "Recall", "Accuracy",
+        "Number of epoch", "Epoch", "Running time", "Train loss", "Val loss", "Comment",
+    ]
+    notebook_label = f"{args.dataset} - {args.model_name} ({args.llm_model_name}, {mode})"
+    objective = "Zero-shot Eval" if (lora_used == "No" and args.model_name == "llm") else "Training"
+    dataset_label = f"{args.dataset} - {mode}"
+
+    with (out_dir / "sheet_summary.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        for idx, item in enumerate(rows):
+            ep_comment = json.dumps(comment_obj) if idx == 0 and comment_obj else (
+                "Best Epoch (eval checkpoint)" if best_epoch is not None and item.get("epoch") == best_epoch + 1 else ""
+            )
+            writer.writerow([
+                notebook_label if idx == 0 else "",
+                bfs_str if idx == 0 else "",
+                objective if idx == 0 else "",
+                lora_used if idx == 0 else "",
+                dataset_label if idx == 0 else "",
+                platform_str if idx == 0 else "",
+                gpu_str if idx == 0 else "",
+                f1 if idx == 0 else "",
+                "",
+                "",
+                acc if idx == 0 else "",
+                args.num_epochs if idx == 0 else "",
+                item.get("epoch", ""),
+                item.get("running_time", ""),
+                item.get("train_loss", ""),
+                item.get("val_loss", ""),
+                ep_comment,
+            ])
+
+    summary_payload = {
+        "notebook": notebook_label,
+        "model_name": args.model_name,
+        "llm_model_name": args.llm_model_name,
+        "lora_used": lora_used == "Yes",
+        "medqa_mode": mode,
+        "platform": platform_str,
+        "gpu": gpu_str,
+        "num_epochs": args.num_epochs,
+        "best_epoch": (best_epoch + 1) if best_epoch is not None else None,
+        "test_metrics": test_metrics,
+        "token_summary": comment_obj,
+        "epochs": epoch_history,
+    }
+    (out_dir / "sheet_summary.metrics.json").write_text(json.dumps(summary_payload, indent=2), encoding="utf-8")
 
 
 def main(args):
@@ -59,9 +152,12 @@ def main(args):
 
     # Step 4 Set Optimizer
     params = [p for _, p in model.named_parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(
-        [{'params': params, 'lr': args.lr, 'weight_decay': args.wd}, ],
-        betas=(0.9, 0.95)
+    optimizer = (
+        torch.optim.AdamW(
+            [{'params': params, 'lr': args.lr, 'weight_decay': args.wd}, ],
+            betas=(0.9, 0.95)
+        )
+        if params else None
     )
     trainable_params, all_param = model.print_trainable_params()
     print(f"trainable params: {trainable_params} || all params: {all_param} || trainable%: {100 * trainable_params / all_param}")
@@ -79,9 +175,11 @@ def main(args):
     resume_step = 0
     resume_epoch_loss = 0.0
     resume_accum_loss = 0.0
-    training_done = False
+    epoch_elapsed_sec = 0.0
+    epoch_history = []
+    training_done = (optimizer is None)
 
-    if str(getattr(args, "resume", "False")).lower() == "true":
+    if str(getattr(args, "resume", "False")).lower() == "true" and optimizer is not None:
         resume_state = _load_last_checkpoint(model, optimizer, args)
         if resume_state is not None:
             start_epoch = resume_state["epoch"]
@@ -90,6 +188,8 @@ def main(args):
             best_epoch = resume_state["best_epoch"]
             resume_epoch_loss = resume_state["epoch_loss"]
             resume_accum_loss = resume_state["accum_loss"]
+            epoch_elapsed_sec = resume_state.get("epoch_elapsed_sec", 0.0)
+            epoch_history = resume_state.get("epoch_history", [])
             training_done = resume_state["training_done"]
             if resume_step > steps_per_epoch or (resume_step < steps_per_epoch and resume_step % args.grad_steps):
                 raise ValueError("Resumed step is not a completed gradient-accumulation boundary.")
@@ -100,6 +200,7 @@ def main(args):
 
     if not training_done:
         for epoch in range(start_epoch, args.num_epochs):
+            epoch_wall_start = time.time()
             epoch_gen = torch.Generator().manual_seed(args.seed + epoch)
             epoch_train_loader = DataLoader(
                 train_dataset,
@@ -155,6 +256,8 @@ def main(args):
                         accum_loss=accum_loss,
                         training_done=False,
                         args=args,
+                        epoch_elapsed_sec=epoch_elapsed_sec + (time.time() - epoch_wall_start),
+                        epoch_history=epoch_history,
                     )
 
             resume_step = 0
@@ -176,6 +279,16 @@ def main(args):
                 _save_checkpoint(model, optimizer, epoch, args, is_best=True)
                 best_epoch = epoch
 
+            total_epoch_sec = epoch_elapsed_sec + (time.time() - epoch_wall_start)
+            epoch_elapsed_sec = 0.0
+            epoch_history.append({
+                "epoch": epoch + 1,
+                "running_time": _format_hms(total_epoch_sec),
+                "train_loss": round(epoch_loss / steps_per_epoch, 4),
+                "val_loss": round(val_loss, 4),
+            })
+            _write_sheet_summary(args, epoch_history, best_epoch=best_epoch)
+
             print(f'Epoch {epoch} Val Loss {val_loss} Best Val Loss {best_val_loss} Best Epoch {best_epoch}')
 
             early_stop = (epoch - best_epoch >= args.patience)
@@ -192,6 +305,8 @@ def main(args):
                 accum_loss=0.0,
                 training_done=done_now,
                 args=args,
+                epoch_elapsed_sec=0.0,
+                epoch_history=epoch_history,
             )
 
             if early_stop:
@@ -207,7 +322,8 @@ def main(args):
         torch.cuda.reset_peak_memory_stats()
 
     # Step 5. Evaluating
-    model = _reload_best_model(model, args)
+    if optimizer is not None:
+        model = _reload_best_model(model, args)
     model.eval()
     eval_output = []
     progress_bar_test = tqdm(range(len(test_loader)), mininterval=30.0)
@@ -224,6 +340,7 @@ def main(args):
     acc = eval_funcs[args.dataset](eval_output, path)
     print(f'Test Acc {acc}')
     wandb.log({'Test Acc': acc})
+    _write_sheet_summary(args, epoch_history, best_epoch=(best_epoch if optimizer is not None else None))
 
 
 if __name__ == "__main__":
