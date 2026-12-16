@@ -485,7 +485,7 @@ def notebook(platform):
             command = [sys.executable, "-u", "train.py"] + [
                 part for name, value in SETTINGS.items() for part in ("--" + name, str(value))
             ]
-            run_training(command, OUT_SUBDIR, run_drive, interval=120)
+            run_training(command, OUT_SUBDIR, run_drive, interval=900)
         """),
         cell("markdown", "## 6. Inspect held-out metrics and predictions"),
         cell("code", """

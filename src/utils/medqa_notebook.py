@@ -350,14 +350,18 @@ def run_training(command, output, drive=None, interval=120):
     output = Path(output)
     synced = {}
 
-    def sync():
+    def sync(final=False):
         if drive:
             for pattern in ("*.pt", "*.pth", "*.csv", "*.metrics.json"):
                 for path in sorted(output.glob(pattern)):
                     stamp = (path.stat().st_mtime_ns, path.stat().st_size)
                     if synced.get(path.name) != stamp:
-                        drive.upload(path)
-                        synced[path.name] = stamp
+                        try:
+                            drive.upload(path)
+                            synced[path.name] = stamp
+                        except Exception as exc:
+                            kind = "Final Drive sync" if final else "Drive sync"
+                            print(f"WARNING: {kind} failed for {path.name}: {exc}", flush=True)
 
     log = output / "training.log"
     with log.open("a") as writer, log.open() as reader:
@@ -368,11 +372,11 @@ def run_training(command, output, drive=None, interval=120):
             while process.poll() is None:
                 print(reader.read(), end="", flush=True)
                 if time.monotonic() - last_sync >= interval:
-                    sync()
+                    sync(final=False)
                     last_sync = time.monotonic()
                 time.sleep(1)
             print(reader.read(), end="", flush=True)
-            sync()
+            sync(final=True)
             if process.returncode != 0:
                 raise RuntimeError(f"train.py exited with code {process.returncode}; inspect {log}.")
         finally:
