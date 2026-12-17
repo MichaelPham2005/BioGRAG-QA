@@ -193,7 +193,7 @@ class MedQATests(unittest.TestCase):
             paths = set()
             for smoke, mode in ((True, "full"), (False, "full"), (True, "2hop")):
                 namespace = dict(
-                    ROOT=self.root, BASE=self.root, PIPELINE_VERSION=PIPELINE_VERSION,
+                    ROOT=self.root, BASE=self.root, SCRATCH=self.root, PIPELINE_VERSION=PIPELINE_VERSION,
                     GRAPH_STORAGE_FORMAT=GRAPH_STORAGE_FORMAT, SMOKE_TEST=smoke, MEDQA_MODE=mode,
                     EMBEDDING_BATCH_SIZE=16, TOPK=20, K=2, TOPK_ENTITY=10,
                     GPU_PROFILE={"name": "l4"}, BATCH_SIZE=2, GRAD_STEPS=2, RUN_OWNER="",
@@ -266,7 +266,7 @@ class MedQATests(unittest.TestCase):
         output.mkdir()
         prepared = self.root / "not-yet-prepared"
         namespace = {
-            "BASE": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
+            "BASE": self.root, "SCRATCH": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
             "LOCAL_MEDQA_ARCHIVE": None, "prep_drive": None, "run_drive": None,
             "OUT_SUBDIR": output,
         }
@@ -286,7 +286,7 @@ class MedQATests(unittest.TestCase):
         output = self.root / "run"
         output.mkdir()
         namespace = {
-            "BASE": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
+            "BASE": self.root, "SCRATCH": self.root, "PROFILE": "fixture", "LOCAL_MEDQA": prepared,
             "LOCAL_MEDQA_ARCHIVE": None, "prep_drive": None, "run_drive": None,
             "OUT_SUBDIR": output,
         }
