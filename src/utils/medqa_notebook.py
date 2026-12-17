@@ -294,8 +294,6 @@ def restore_snapshot(archive, prepared):
                 shutil.copyfileobj(source, dest)
     from src.dataset.preprocess.medqa_usmle import validate_prepared
     return validate_prepared(prepared)
-
-
 def initialize_run(output, settings, drive=None, resume=True, legacy_checkpoint_names=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
