@@ -32,12 +32,13 @@ def _format_hms(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:02d}"
 
 
-def _write_sheet_summary(args, epoch_history, best_epoch=None):
+def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None):
     """Write sheet_summary.csv and sheet_summary.metrics.json matching the tracking sheet."""
     out_dir = Path(args.output_dir) / args.dataset
     out_dir.mkdir(parents=True, exist_ok=True)
-    test_metrics_path = out_dir / "test_metrics.json"
-    test_metrics = json.loads(test_metrics_path.read_text(encoding="utf-8")) if test_metrics_path.exists() else {}
+    candidates = ([Path(metrics_path)] if metrics_path else []) + sorted(out_dir.glob("model_name_*.metrics.json")) + [out_dir / "test_metrics.json"]
+    test_metrics_path = next((p for p in candidates if p.exists()), None)
+    test_metrics = json.loads(test_metrics_path.read_text(encoding="utf-8")) if test_metrics_path else {}
     runtime_path = out_dir / "runtime.json"
     runtime = json.loads(runtime_path.read_text(encoding="utf-8")) if runtime_path.exists() else {}
     token_path = out_dir / "token-report.json"
@@ -341,7 +342,12 @@ def main(args):
     acc = eval_funcs[args.dataset](eval_output, path)
     print(f'Test Acc {acc}')
     wandb.log({'Test Acc': acc})
-    _write_sheet_summary(args, epoch_history, best_epoch=(best_epoch if has_trainable else None))
+    _write_sheet_summary(
+        args,
+        epoch_history,
+        best_epoch=(best_epoch if has_trainable else None),
+        metrics_path=Path(path).with_suffix(".metrics.json"),
+    )
 
 
 if __name__ == "__main__":
