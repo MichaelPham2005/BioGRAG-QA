@@ -7,7 +7,7 @@ import gc
 from pathlib import Path
 from tqdm import tqdm
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 from torch.nn.utils import clip_grad_norm_
 
 from src.model import load_model, llama_model_path
@@ -138,10 +138,10 @@ def main(args):
     dataset = load_dataset[args.dataset](**dataset_kwargs)
     idx_split = dataset.get_idx_split()
 
-    # Step 2: Build Dataset
-    train_dataset = [dataset[i] for i in idx_split['train']]
-    val_dataset = [dataset[i] for i in idx_split['val']]
-    test_dataset = [dataset[i] for i in idx_split['test']]
+    # Step 2: Build Dataset (lazy Subset avoids materializing all FP32 graphs in CPU RAM)
+    train_dataset = Subset(dataset, idx_split['train'])
+    val_dataset = Subset(dataset, idx_split['val'])
+    test_dataset = Subset(dataset, idx_split['test'])
 
     train_loader = DataLoader(train_dataset, batch_size=args.batch_size, drop_last=True, pin_memory=True, shuffle=True, collate_fn=collate_fn)
     val_loader = DataLoader(val_dataset, batch_size=args.batch_size, drop_last=False, pin_memory=True, shuffle=False, collate_fn=collate_fn)
