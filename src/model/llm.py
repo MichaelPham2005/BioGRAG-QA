@@ -21,6 +21,63 @@ def prompt_template(args):
 IGNORE_INDEX = -100
 
 
+def prepare_question_texts(questions, use_graph_text=True, eval_mode="generate"):
+    """Adapt cached MedQA prompt instructions for question-only or CoT inference."""
+    out = []
+    for q in questions:
+        text = str(q)
+        if not use_graph_text:
+            text = text.replace(
+                "Based on the medical knowledge graph and clinical vignette,",
+                "Based on the clinical vignette,",
+            )
+        if eval_mode == "cot":
+            text = text.replace(
+                "Answer with only the option letter.\n\nAnswer:",
+                "Think step by step concisely, then end your response with 'Final Answer: X' where X is A, B, C, or D.\n\nReasoning:",
+            )
+        out.append(text)
+    return out
+
+
+def infer_from_inputs_embeds(model, tokenizer, maybe_autocast, inputs_embeds, attention_mask,
+                             max_new_tokens, eval_mode="generate", eos_text="</s>"):
+    """Run MCQ inference via next-token choice logits or autoregressive generation."""
+    if eval_mode == "mc_logits":
+        choices = ("A", "B", "C", "D")
+        with maybe_autocast():
+            logits = model(inputs_embeds=inputs_embeds, attention_mask=attention_mask, return_dict=True).logits[:, -1, :]
+        scores = []
+        for letter in choices:
+            token_ids = []
+            for variant in (letter, f" {letter}"):
+                ids = tokenizer.encode(variant, add_special_tokens=False)
+                if len(ids) == 1:
+                    token_ids.append(ids[0])
+            if not token_ids:
+                raise ValueError(f"Tokenizer has no single-token ID for option {letter}.")
+            scores.append(logits[:, token_ids].max(dim=-1).values)
+        best_idx = torch.stack(scores, dim=-1).argmax(dim=-1).tolist()
+        return [choices[idx] for idx in best_idx]
+
+    eos_ids = []
+    for tid in ([tokenizer.eos_token_id] + tokenizer.encode(eos_text, add_special_tokens=False)):
+        if tid is not None and tid not in eos_ids:
+            eos_ids.append(tid)
+    gen_tokens = max(max_new_tokens, 256) if eval_mode == "cot" else max_new_tokens
+    with maybe_autocast():
+        outputs = model.generate(
+            inputs_embeds=inputs_embeds,
+            max_new_tokens=gen_tokens,
+            attention_mask=attention_mask,
+            pad_token_id=tokenizer.pad_token_id,
+            eos_token_id=eos_ids if len(eos_ids) > 1 else eos_ids[0],
+            do_sample=False,
+            use_cache=True,
+        )
+    return tokenizer.batch_decode(outputs, skip_special_tokens=True)
+
+
 def select_autocast_dtype():
     """Return bfloat16 on Ampere+ GPUs and float16 on older GPUs such as T4."""
     if torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8:
@@ -115,6 +172,7 @@ class LLM(torch.nn.Module):
         self.max_txt_len = args.max_txt_len
         self.max_new_tokens = args.max_new_tokens
         self.use_graph_text = str(getattr(args, "use_graph_text", "True")).lower() == "true"
+        self.eval_mode = getattr(args, "eval_mode", "generate")
 
         self.model, self.tokenizer = load_backbone_llm(args)
         self.bos, self.eos_user, self.eos = prompt_template(args)
@@ -185,7 +243,8 @@ class LLM(torch.nn.Module):
     def inference(self, samples):
 
         # encode description and questions
-        questions = self.tokenizer(samples["question"], add_special_tokens=False)
+        raw_questions = prepare_question_texts(samples["question"], self.use_graph_text, self.eval_mode)
+        questions = self.tokenizer(raw_questions, add_special_tokens=False)
         descriptions = self.tokenizer(samples["desc"], add_special_tokens=False) if self.use_graph_text else None
 
         # encode special tokens
@@ -215,16 +274,10 @@ class LLM(torch.nn.Module):
         inputs_embeds = torch.stack(batch_inputs_embeds, dim=0).to(self.model.device)
         attention_mask = torch.tensor(batch_attention_mask).to(self.model.device)
 
-        with self.maybe_autocast():
-            outputs = self.model.generate(
-                inputs_embeds=inputs_embeds,
-                max_new_tokens=self.max_new_tokens,
-                attention_mask=attention_mask,
-                pad_token_id=self.tokenizer.pad_token_id,
-                # do_sample=True,
-                use_cache=True  # IMPORTANT!
-            )
-        pred = self.tokenizer.batch_decode(outputs, skip_special_tokens=True)
+        pred = infer_from_inputs_embeds(
+            self.model, self.tokenizer, self.maybe_autocast, inputs_embeds, attention_mask,
+            self.max_new_tokens, eval_mode=self.eval_mode, eos_text=self.eos,
+        )
 
         return {'id': samples['id'],
                 'pred': pred,

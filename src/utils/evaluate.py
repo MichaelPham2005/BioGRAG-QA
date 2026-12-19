@@ -135,11 +135,28 @@ def get_accuracy_webqsp(eval_output, path):
 
 
 def _parse_mcq_choice(text: str):
-    """Extract the first standalone multiple-choice letter (A-D) from model output."""
+    """Extract the predicted multiple-choice letter (A-D) from short or CoT output."""
     cleaned = str(text).strip()
-    match_ans = re.search(r"(?:answer\s*[:\-]?\s*)?\b([A-D])\b", cleaned, flags=re.IGNORECASE)
-    if match_ans:
-        return match_ans.group(1).upper()
+    if not cleaned:
+        return None
+    if len(cleaned) <= 3:
+        short = re.search(r"\b([A-D])\b", cleaned, flags=re.IGNORECASE)
+        if short:
+            return short.group(1).upper()
+    explicit = re.findall(
+        r"(?:final\s+answer|correct\s+answer|answer)\s*(?:is)?\s*[:\-]?\s*\**\(?([A-D])\)?\**\b",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if explicit:
+        return explicit[-1].upper()
+    last_line = cleaned.splitlines()[-1].strip()
+    tail = re.findall(r"(?:^|\s)\**\(?([A-D])\)?\**[.!]*$", last_line)
+    if tail:
+        return tail[-1].upper()
+    match_upper = re.search(r"\b([A-D])\b", cleaned)
+    if match_upper:
+        return match_upper.group(1)
     return None
 
 

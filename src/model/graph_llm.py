@@ -4,7 +4,13 @@ import contextlib
 import torch
 import torch.nn as nn
 from src.model.gnn import load_gnn_model
-from src.model.llm import load_backbone_llm, prompt_template, select_autocast_dtype
+from src.model.llm import (
+    infer_from_inputs_embeds,
+    load_backbone_llm,
+    prepare_question_texts,
+    prompt_template,
+    select_autocast_dtype,
+)
 
 try:
     from torch_geometric.utils import scatter as _pyg_scatter
@@ -35,6 +41,7 @@ class GraphLLM(torch.nn.Module):
         self.max_txt_len = args.max_txt_len
         self.max_new_tokens = args.max_new_tokens
         self.use_graph_text = str(getattr(args, "use_graph_text", "True")).lower() == "true"
+        self.eval_mode = getattr(args, "eval_mode", "generate")
 
         self.model, self.tokenizer = load_backbone_llm(args)
         self.bos, self.eos_user, self.eos = prompt_template(args)
@@ -146,7 +153,8 @@ class GraphLLM(torch.nn.Module):
     def inference(self, samples):
 
         # encode description and questions
-        questions = self.tokenizer(samples["question"], add_special_tokens=False)
+        raw_questions = prepare_question_texts(samples["question"], self.use_graph_text, self.eval_mode)
+        questions = self.tokenizer(raw_questions, add_special_tokens=False)
         descriptions = self.tokenizer(samples["desc"], add_special_tokens=False) if self.use_graph_text else None
 
         # encode special tokens
@@ -180,16 +188,10 @@ class GraphLLM(torch.nn.Module):
         inputs_embeds = torch.stack(batch_inputs_embeds, dim=0).to(self.model.device)
         attention_mask = torch.tensor(batch_attention_mask).to(self.model.device)
 
-        with self.maybe_autocast():
-            outputs = self.model.generate(
-                inputs_embeds=inputs_embeds,
-                max_new_tokens=self.max_new_tokens,
-                attention_mask=attention_mask,
-                pad_token_id=self.tokenizer.pad_token_id,
-                # do_sample=True,
-                use_cache=True  # IMPORTANT!
-            )
-        pred = self.tokenizer.batch_decode(outputs, skip_special_tokens=True)
+        pred = infer_from_inputs_embeds(
+            self.model, self.tokenizer, self.maybe_autocast, inputs_embeds, attention_mask,
+            self.max_new_tokens, eval_mode=self.eval_mode, eos_text=self.eos,
+        )
 
         return {'id': samples['id'],
                 'pred': pred,

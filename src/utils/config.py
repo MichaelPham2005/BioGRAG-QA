@@ -41,6 +41,7 @@ def parse_args_llama():
     parser.add_argument("--medqa_mode", type=str, default='auto')
     parser.add_argument("--medqa_path", type=str, default='dataset/medqa_usmle')
     parser.add_argument("--use_graph_text", choices=["True", "False"], default="True")
+    parser.add_argument("--eval_mode", choices=["generate", "cot", "mc_logits"], default="generate")
     parser.add_argument("--wandb_mode", type=str, default='online')
     parser.add_argument("--resume", type=str, default='False')
     parser.add_argument("--save_every_steps", type=int, default=500)

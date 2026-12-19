@@ -49,6 +49,7 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
     platform_str = "Kaggle" if "/kaggle/" in str(args.output_dir) else ("Colab" if "/content/" in str(args.output_dir) else "Local")
     lora_used = "No" if str(getattr(args, "llm_frozen", "False")).lower() == "true" else "Yes"
     use_graph_text = str(getattr(args, "use_graph_text", "True")).lower() == "true"
+    eval_mode = getattr(args, "eval_mode", "generate")
     mode = getattr(args, "medqa_mode", "full")
     bfs_str = "Yes" if (mode == "2hop" and use_graph_text) else "No"
     acc = round(test_metrics["accuracy"] * 100, 2) if "accuracy" in test_metrics else ""
@@ -57,6 +58,8 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
     comment_obj = {}
     if not use_graph_text:
         comment_obj["use_graph_text"] = False
+    if eval_mode != "generate":
+        comment_obj["eval_mode"] = eval_mode
     if token_report and use_graph_text:
         comment_obj["target_overflow"] = sum(v.get("target_overflow", 0) for v in token_report.values())
         comment_obj["context_overflow"] = sum(v.get("context_overflow", 0) for v in token_report.values())
@@ -110,6 +113,7 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
         "llm_model_name": args.llm_model_name,
         "lora_used": lora_used == "Yes",
         "use_graph_text": use_graph_text,
+        "eval_mode": eval_mode,
         "medqa_mode": mode,
         "platform": platform_str,
         "gpu": gpu_str,
