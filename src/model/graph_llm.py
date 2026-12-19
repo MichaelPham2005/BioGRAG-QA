@@ -34,6 +34,7 @@ class GraphLLM(torch.nn.Module):
         super().__init__()
         self.max_txt_len = args.max_txt_len
         self.max_new_tokens = args.max_new_tokens
+        self.use_graph_text = str(getattr(args, "use_graph_text", "True")).lower() == "true"
 
         self.model, self.tokenizer = load_backbone_llm(args)
         self.bos, self.eos_user, self.eos = prompt_template(args)
@@ -88,7 +89,7 @@ class GraphLLM(torch.nn.Module):
     def forward(self, samples):
         # encode description, questions and labels
         questions = self.tokenizer(samples["question"], add_special_tokens=False)
-        descriptions = self.tokenizer(samples["desc"], add_special_tokens=False)
+        descriptions = self.tokenizer(samples["desc"], add_special_tokens=False) if self.use_graph_text else None
         labels = self.tokenizer(samples["label"], add_special_tokens=False)
 
         # encode special tokens
@@ -109,7 +110,8 @@ class GraphLLM(torch.nn.Module):
             if len(graph_embeds)!=batch_size and i>=batch_size-1: break
             # Add bos & eos token
             label_input_ids = labels.input_ids[i][:self.max_new_tokens] + eos_tokens.input_ids
-            input_ids = descriptions.input_ids[i][:self.max_txt_len] + questions.input_ids[i] + eos_user_tokens.input_ids + label_input_ids
+            desc_ids = descriptions.input_ids[i][:self.max_txt_len] if self.use_graph_text else []
+            input_ids = desc_ids + questions.input_ids[i] + eos_user_tokens.input_ids + label_input_ids
             inputs_embeds = self.word_embedding(torch.tensor(input_ids).to(self.model.device))
             inputs_embeds = torch.cat([bos_embeds, graph_embeds[i].unsqueeze(0), inputs_embeds], dim=0)
 
@@ -145,7 +147,7 @@ class GraphLLM(torch.nn.Module):
 
         # encode description and questions
         questions = self.tokenizer(samples["question"], add_special_tokens=False)
-        descriptions = self.tokenizer(samples["desc"], add_special_tokens=False)
+        descriptions = self.tokenizer(samples["desc"], add_special_tokens=False) if self.use_graph_text else None
 
         # encode special tokens
         eos_user_tokens = self.tokenizer(self.eos_user, add_special_tokens=False)
@@ -161,7 +163,8 @@ class GraphLLM(torch.nn.Module):
         batch_attention_mask = []
         for i in range(batch_size):
             # Add bos & eos token
-            input_ids = descriptions.input_ids[i][:self.max_txt_len] + questions.input_ids[i] + eos_user_tokens.input_ids
+            desc_ids = descriptions.input_ids[i][:self.max_txt_len] if self.use_graph_text else []
+            input_ids = desc_ids + questions.input_ids[i] + eos_user_tokens.input_ids
             inputs_embeds = self.word_embedding(torch.tensor(input_ids).to(self.model.device))
             inputs_embeds = torch.cat([bos_embeds, graph_embeds[i].unsqueeze(0), inputs_embeds], dim=0)
             batch_inputs_embeds.append(inputs_embeds)

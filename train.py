@@ -48,13 +48,16 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
     gpu_str = f"{len(gpus)} x {gpus[0].replace('Tesla ', '')}" if gpus else ""
     platform_str = "Kaggle" if "/kaggle/" in str(args.output_dir) else ("Colab" if "/content/" in str(args.output_dir) else "Local")
     lora_used = "No" if str(getattr(args, "llm_frozen", "False")).lower() == "true" else "Yes"
+    use_graph_text = str(getattr(args, "use_graph_text", "True")).lower() == "true"
     mode = getattr(args, "medqa_mode", "full")
-    bfs_str = "Yes" if mode == "2hop" else "No"
+    bfs_str = "Yes" if (mode == "2hop" and use_graph_text) else "No"
     acc = round(test_metrics["accuracy"] * 100, 2) if "accuracy" in test_metrics else ""
     f1 = round(test_metrics["macro_f1"] * 100, 2) if "macro_f1" in test_metrics else ""
 
     comment_obj = {}
-    if token_report:
+    if not use_graph_text:
+        comment_obj["use_graph_text"] = False
+    if token_report and use_graph_text:
         comment_obj["target_overflow"] = sum(v.get("target_overflow", 0) for v in token_report.values())
         comment_obj["context_overflow"] = sum(v.get("context_overflow", 0) for v in token_report.values())
         comment_obj["descriptions_truncated"] = {k: v.get("description_truncated", 0) for k, v in token_report.items()}
@@ -67,9 +70,10 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
         "Platform", "GPU", "F1 Score", "Hit@1", "Recall", "Accuracy",
         "Number of epoch", "Epoch", "Running time", "Train loss", "Val loss", "Comment",
     ]
-    notebook_label = f"{args.dataset} - {args.model_name} ({args.llm_model_name}, {mode})"
+    mode_tag = mode if use_graph_text else "question-only"
+    notebook_label = f"{args.dataset} - {args.model_name} ({args.llm_model_name}, {mode_tag})"
     objective = "Zero-shot Eval" if (lora_used == "No" and args.model_name == "llm") else "Training"
-    dataset_label = f"{args.dataset} - {mode}"
+    dataset_label = f"{args.dataset} - {mode_tag}"
 
     with (out_dir / "sheet_summary.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
@@ -103,6 +107,7 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
         "model_name": args.model_name,
         "llm_model_name": args.llm_model_name,
         "lora_used": lora_used == "Yes",
+        "use_graph_text": use_graph_text,
         "medqa_mode": mode,
         "platform": platform_str,
         "gpu": gpu_str,

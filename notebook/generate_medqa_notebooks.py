@@ -161,6 +161,7 @@ def notebook(platform):
             MODEL_NAME = "graph_llm"  # "graph_llm" or "llm"
             LLM_MODEL_NAME = "llama3_8b_instruct"  # "llama3_8b_instruct", "llama3_8b", or "7b_chat"
             LLM_FROZEN = False  # True for frozen/zero-shot, False for QLoRA
+            USE_GRAPH_TEXT = True  # Set False for question-only baseline (no CSV graph prompt)
             SEED = 3
             if LLM_MODEL_NAME not in llama_model_path or MODEL_NAME not in ("graph_llm", "llm"):
                 raise ValueError("Unsupported MODEL_NAME or LLM_MODEL_NAME.")
@@ -194,7 +195,8 @@ def notebook(platform):
                        f"_{{'smoke50' if SMOKE_TEST else 'all-splits'}}_union-{{MEDQA_MODE}}"
                        f"_embed-batch{{EMBEDDING_BATCH_SIZE}}_topk{{TOPK}}_hops{{K}}_entities{{TOPK_ENTITY}}")
             tune_tag = "frozen" if LLM_FROZEN else "qlora"
-            RUN_NAME = (PROFILE + f"_{{MODEL_NAME}}_{{LLM_MODEL_NAME}}_{{tune_tag}}_seed{{SEED}}_{{GPU_PROFILE['name']}}_train-batch{{BATCH_SIZE}}_accum{{GRAD_STEPS}}"
+            text_tag = "" if USE_GRAPH_TEXT else "_notext"
+            RUN_NAME = (PROFILE + f"_{{MODEL_NAME}}_{{LLM_MODEL_NAME}}_{{tune_tag}}{{text_tag}}_seed{{SEED}}_{{GPU_PROFILE['name']}}_train-batch{{BATCH_SIZE}}_accum{{GRAD_STEPS}}"
                         + ("_" + RUN_OWNER if RUN_OWNER else ""))
             LOCAL_MEDQA = ROOT / "output" / "medqa-prepared" / PROFILE
             LOCAL_OUT = ROOT / "output" / "medqa-runs" / RUN_NAME
@@ -412,6 +414,7 @@ def notebook(platform):
                 "lr": 1e-5, "max_txt_len": 1536, "max_new_tokens": 16, "seed": SEED,
                 "wandb_mode": "disabled", "resume": str(RESUME), "save_every_steps": 24 * GRAD_STEPS // 4,
                 "output_dir": str(LOCAL_OUT), "llm_revision": MODEL_REVISION,
+                **({"use_graph_text": "False"} if not USE_GRAPH_TEXT else {}),
             }
             original_argv = sys.argv
             try:
