@@ -66,10 +66,11 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
 
     rows = epoch_history or [{"epoch": 1, "running_time": "", "train_loss": "", "val_loss": ""}]
     headers = [
-        "Notebook", "Hard-prompt BFS", "Objective", "Lora used ?", "Dataset",
+        "Notebook", "Hard-prompt BFS", "Objective", "Lora used ?", "Backbone", "Dataset",
         "Platform", "GPU", "F1 Score", "Hit@1", "Recall", "Accuracy",
         "Number of epoch", "Epoch", "Running time", "Train loss", "Val loss", "Comment",
     ]
+    backbone_label = llama_model_path.get(args.llm_model_name, args.llm_model_name).split("/")[-1]
     mode_tag = mode if use_graph_text else "question-only"
     notebook_label = f"{args.dataset} - {args.model_name} ({args.llm_model_name}, {mode_tag})"
     objective = "Zero-shot Eval" if (lora_used == "No" and args.model_name == "llm") else "Training"
@@ -87,6 +88,7 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
                 bfs_str if idx == 0 else "",
                 objective if idx == 0 else "",
                 lora_used if idx == 0 else "",
+                backbone_label if idx == 0 else "",
                 dataset_label if idx == 0 else "",
                 platform_str if idx == 0 else "",
                 gpu_str if idx == 0 else "",
