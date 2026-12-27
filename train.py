@@ -69,10 +69,12 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
 
     rows = epoch_history or [{"epoch": 1, "running_time": "", "train_loss": "", "val_loss": ""}]
     headers = [
-        "Notebook", "Hard-prompt BFS", "Objective", "Lora used ?", "Backbone", "Dataset",
+        "Notebook", "Commit", "Knowledge Graph (CSV)", "Hard-prompt BFS", "Objective", "Lora used ?", "Backbone", "Dataset",
         "Platform", "GPU", "F1 Score", "Hit@1", "Recall", "Accuracy",
         "Number of epoch", "Epoch", "Running time", "Train loss", "Val loss", "Comment",
     ]
+    commit_hash = str(runtime.get("code_commit", ""))[:7]
+    kg_csv_str = "Yes" if use_graph_text else "No"
     backbone_label = llama_model_path.get(args.llm_model_name, args.llm_model_name).split("/")[-1]
     mode_tag = mode if use_graph_text else "question-only"
     notebook_label = f"{args.dataset} - {args.model_name} ({args.llm_model_name}, {mode_tag})"
@@ -88,6 +90,8 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
             )
             writer.writerow([
                 notebook_label if idx == 0 else "",
+                commit_hash if idx == 0 else "",
+                kg_csv_str if idx == 0 else "",
                 bfs_str if idx == 0 else "",
                 objective if idx == 0 else "",
                 lora_used if idx == 0 else "",
@@ -109,6 +113,7 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
 
     summary_payload = {
         "notebook": notebook_label,
+        "code_commit": runtime.get("code_commit", ""),
         "model_name": args.model_name,
         "llm_model_name": args.llm_model_name,
         "lora_used": lora_used == "Yes",
