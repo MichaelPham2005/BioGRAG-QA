@@ -175,11 +175,13 @@ class MedQAUMLSDataset(Dataset):
             vea = graph_kwargs["edge_attr"].float()
             if vx.size(0) == 0:
                 vx = torch.zeros((1, dim), dtype=torch.float32)
+                graph_kwargs["role_mask"] = torch.zeros((1, 5), dtype=torch.bool)
             if vei.numel() == 0:
                 n = vx.size(0)
                 idx = torch.arange(n, dtype=torch.long)
                 vei = torch.stack([idx, idx], dim=0)
                 vea = torch.zeros((n, dim), dtype=torch.float32)
+                graph_kwargs["edge_kind"] = torch.zeros((n,), dtype=torch.int8)
             vq = q_emb.float().view(1, dim)
             graph_kwargs["x"] = vx
             graph_kwargs["edge_index"] = vei

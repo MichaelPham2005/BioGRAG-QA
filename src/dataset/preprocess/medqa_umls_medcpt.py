@@ -590,7 +590,7 @@ def main():
     parser.add_argument("--extra_cui_meta", type=str, default="", help="Optional JSON/JSON.GZ mapping CUI->{name,sty,def}")
     parser.add_argument("--recover_t1", choices=["True", "False"], default="True")
     parser.add_argument("--max_q_nodes", type=int, default=12)
-    parser.add_argument("--tau", type=float, default=0.70, help="Cosine threshold for T2 MedCPT semantic bridges")
+    parser.add_argument("--tau", type=float, default=0.86, help="Cosine threshold for T2 MedCPT semantic bridges (~p75)")
     parser.add_argument("--max_bridges_per_opt", type=int, default=2)
     parser.add_argument("--top_k_facts", type=int, default=8)
     parser.add_argument("--batch_size", type=int, default=64)

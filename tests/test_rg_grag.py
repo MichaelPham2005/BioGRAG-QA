@@ -246,6 +246,18 @@ class Phase3RGGRAGTests(unittest.TestCase):
         self.assertEqual(tuple(g.edge_index.shape), (2, 2))
         self.assertEqual(g.batch.tolist(), [1, 1, 1, 1])
 
+        # Regression check: vanilla shim keeps edge_index, edge_attr, and edge_kind strictly aligned
+        s_no_edge = _make_sample(2, "C", n_nodes=3, n_edges=0, linked_opts=[0, 2], tier="T2", dim=16)
+        ds_van = MedQAUMLSDataset(records=[s_empty, s_no_edge], split="train", ensure_non_empty_for_vanilla=True)
+        b_van = collate_fn([ds_van[0], ds_van[1]])
+        gv = b_van["graph"]
+        self.assertEqual(gv.edge_index.size(1), gv.edge_attr.size(0))
+        self.assertEqual(gv.edge_index.size(1), gv.edge_kind.size(0))
+        branch = RGGraphBranch(gnn_in_dim=16, gnn_hidden_dim=16, gnn_num_layers=2, gnn_num_heads=4, gnn_dropout=0.0)
+        role_h, aux_logits, _ = branch(gv, batch_size=2)
+        self.assertEqual(tuple(role_h.shape), (2, 5, 16))
+        self.assertEqual(tuple(aux_logits.shape), (2, 4))
+
     def test_2_option_permutation_and_cyclic_calibration_exactness(self):
         s = _make_sample(0, "B", n_nodes=5, n_edges=2, linked_opts=[0, 1, 2, 3], tier="T4a", dim=16)
         perm = [2, 0, 3, 1]  # new slot 0=C, 1=A, 2=D, 3=B (gold moves to slot 3 -> 'D')

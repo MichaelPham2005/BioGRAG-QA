@@ -330,7 +330,7 @@ def _main_medqa_umls(args):
     """Phase 3 RG-GRAG v2 training & evaluation flow with strict parity and diagnostics."""
     use_sem_bridge = str(getattr(args, "use_sem_bridge", "True")).lower() == "true"
     use_reranked_text = str(getattr(args, "use_reranked_text", "True")).lower() == "true"
-    ensure_vanilla = (args.model_name == "graph_llm")
+    ensure_vanilla = (args.model_name == "graph_llm") and (str(getattr(args, "stage", "joint")) != "pretrain_gnn")
     ds_cls = load_dataset[args.dataset]
 
     # Always instantiate separate dataset objects so train option_perm never leaks to val/test
