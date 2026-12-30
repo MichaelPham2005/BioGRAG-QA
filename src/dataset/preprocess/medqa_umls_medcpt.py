@@ -547,12 +547,36 @@ def _score_facts_cross_encoder(
 
 
 def _load_jsonl_gz(path: Path) -> list[dict]:
+    """Load records from either gzip-compressed (.jsonl.gz) or plain (.jsonl) files."""
     rows = []
-    with gzip.open(path, "rt", encoding="utf-8") as fin:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as fin:
         for line in fin:
             if line.strip():
                 rows.append(json.loads(line))
     return rows
+
+
+def _find_split_file(input_dir: Path, file_pattern: str, split: str) -> Path:
+    """Locate a split file supporting both .jsonl.gz and auto-extracted nested .jsonl."""
+    primary_name = file_pattern.format(split=split)
+    alt_names = [primary_name]
+    if primary_name.endswith(".gz"):
+        alt_names.append(primary_name[:-3])
+    else:
+        alt_names.append(primary_name + ".gz")
+
+    for name in alt_names:
+        direct = input_dir / name
+        if direct.is_file():
+            return direct
+    for name in alt_names:
+        hits = sorted(p for p in input_dir.rglob(name) if p.is_file())
+        if hits:
+            return hits[0]
+    raise FileNotFoundError(
+        f"Missing input split file for '{split}' under {input_dir} (tried {alt_names}, direct and recursive)."
+    )
 
 
 def main():
@@ -581,11 +605,9 @@ def main():
 
     splits_records: dict[str, list[dict]] = {}
     for split in ("train", "dev", "test"):
-        fp = input_dir / args.file_pattern.format(split=split)
-        if not fp.is_file():
-            raise FileNotFoundError(f"Missing input split file: {fp}")
+        fp = _find_split_file(input_dir, args.file_pattern, split)
         splits_records[split] = _load_jsonl_gz(fp)
-        print(f"Loaded {split}: {len(splits_records[split]):,} records from {fp.name}")
+        print(f"Loaded {split}: {len(splits_records[split]):,} records from {fp}")
 
     extra_meta = None
     if args.extra_cui_meta:

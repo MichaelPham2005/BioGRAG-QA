@@ -546,6 +546,20 @@ class Phase3RGGRAGTests(unittest.TestCase):
                 self.assertNotIn('INPUT_DIR.mkdir', joined)
                 self.assertNotIn('BASE_DIR.mkdir', joined)
 
+        # Verify nested Kaggle-extracted plain .jsonl discovery and loading
+        from src.dataset.preprocess.medqa_umls_medcpt import _find_split_file, _load_jsonl_gz
+
+        with tempfile.TemporaryDirectory() as td:
+            nested = Path(td) / "medqa_full_umls_2026AB_v1_grag_train.jsonl.gz"
+            nested.mkdir(parents=True)
+            plain_fp = nested / "medqa_full_umls_2026AB_v1_grag_train.jsonl"
+            plain_fp.write_text('{"id":"x","stem":"s"}\n', encoding="utf-8")
+            found = _find_split_file(Path(td), "medqa_full_umls_2026AB_v1_grag_{split}.jsonl.gz", "train")
+            self.assertEqual(found, plain_fp)
+            loaded_rows = _load_jsonl_gz(found)
+            self.assertEqual(len(loaded_rows), 1)
+            self.assertEqual(loaded_rows[0]["id"], "x")
+
         # Verify force_mc_logits switches eval_mode temporarily and restores it
         with patch.dict(sys.modules, {"wandb": SimpleNamespace()}):
             if "train" in sys.modules:
