@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import argparse
 
 
@@ -41,7 +43,7 @@ def parse_args_llama():
     parser.add_argument("--medqa_mode", type=str, default='auto')
     parser.add_argument("--medqa_path", type=str, default='dataset/medqa_usmle')
     parser.add_argument("--use_graph_text", choices=["True", "False"], default="True")
-    parser.add_argument("--eval_mode", choices=["generate", "cot", "mc_logits"], default="generate")
+    parser.add_argument("--eval_mode", choices=["generate", "cot", "mc_logits", "dual"], default="generate")
     parser.add_argument("--wandb_mode", type=str, default='online')
     parser.add_argument("--resume", type=str, default='False')
     parser.add_argument("--save_every_steps", type=int, default=500)
@@ -55,6 +57,34 @@ def parse_args_llama():
     parser.add_argument("--gnn_num_heads", type=int, default=4)
     parser.add_argument("--distance_operator", type=str, default='euclidean')
     parser.add_argument("--gnn_dropout", type=float, default=0.0)
+
+    # Phase 3 (RG-GRAG v2) options
+    parser.add_argument("--rg_grag", choices=["True", "False"], default="False")
+    parser.add_argument("--stage", choices=["joint", "pretrain_gnn"], default="joint")
+    parser.add_argument("--run_name", type=str, default="")
+    parser.add_argument("--question_first", choices=["True", "False"], default="False")
+    parser.add_argument("--lr_gnn", type=float, default=0.0)
+    parser.add_argument("--min_lr_ratio", type=float, default=0.05)
+    parser.add_argument("--clip_grad_norm", type=float, default=0.1)
+    parser.add_argument("--aux_loss_weight", type=float, default=0.3)
+    parser.add_argument("--choice_loss_weight", type=float, default=0.0)
+    parser.add_argument("--label_smoothing", type=float, default=0.05)
+    parser.add_argument("--lora_r", type=int, default=8)
+    parser.add_argument("--lora_alpha", type=int, default=16)
+    parser.add_argument("--lora_dropout", type=float, default=0.05)
+    parser.add_argument("--lora_targets", type=str, default="q_proj,v_proj")
+    parser.add_argument("--grad_checkpointing_frozen", choices=["True", "False"], default="False")
+    parser.add_argument("--use_sem_bridge", choices=["True", "False"], default="True")
+    parser.add_argument("--use_conf_gate", choices=["True", "False"], default="True")
+    parser.add_argument("--use_reranked_text", choices=["True", "False"], default="True")
+    parser.add_argument("--option_perm", choices=["True", "False"], default="False")
+    parser.add_argument("--eval_cyclic", choices=["True", "False"], default="False")
+    parser.add_argument("--eval_every_steps", type=int, default=0)
+    parser.add_argument("--init_gnn_ckpt", type=str, default="")
+    parser.add_argument("--gnn_pretrain_epochs", type=int, default=15)
+    parser.add_argument("--gnn_pretrain_lr", type=float, default=1e-3)
+    parser.add_argument("--diag_shuffle", choices=["True", "False"], default="False")
+    parser.add_argument("--diag_gate_zero", choices=["True", "False"], default="False")
 
     args = parser.parse_args()
     return args

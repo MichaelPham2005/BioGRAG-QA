@@ -1,28 +1,42 @@
+from __future__ import annotations
+
 import csv
+import gc
 import json
 import os
 import time
-import wandb
-import gc
 from pathlib import Path
-from tqdm import tqdm
-import torch
-from torch.utils.data import DataLoader, Subset
-from torch.nn.utils import clip_grad_norm_
 
-from src.model import load_model, llama_model_path
+import torch
+import wandb
+from torch.nn.utils import clip_grad_norm_
+from torch.utils.data import DataLoader, Subset
+from tqdm import tqdm
+
 from src.dataset import load_dataset
-from src.utils.evaluate import eval_funcs
-from src.utils.config import parse_args_llama
+from src.model import llama_model_path, load_model
+from src.model.graph_llm import RGGraphBranch
+from src.model.llm import select_autocast_dtype
 from src.utils.ckpt import (
-    _save_checkpoint,
-    _save_last_checkpoint,
+    _checkpoint_dir,
+    _load_gnn_init_checkpoint,
     _load_last_checkpoint,
     _reload_best_model,
+    _save_checkpoint,
+    _save_last_checkpoint,
 )
 from src.utils.collate import collate_fn
+from src.utils.config import parse_args_llama
+from src.utils.evaluate import (
+    CHOICE_LABELS,
+    cyclic_calibrate_probs,
+    eval_funcs,
+    flatten_eval_batches,
+    get_accuracy_medqa_umls,
+    tune_aux_fusion_alpha,
+)
+from src.utils.lr_schedule import adjust_all_learning_rates, adjust_learning_rate
 from src.utils.seed import seed_everything
-from src.utils.lr_schedule import adjust_learning_rate
 
 
 def _format_hms(seconds: float) -> str:
@@ -34,7 +48,7 @@ def _format_hms(seconds: float) -> str:
 
 def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None):
     """Write sheet_summary.csv and sheet_summary.metrics.json matching the tracking sheet."""
-    out_dir = Path(args.output_dir) / args.dataset
+    out_dir = Path(_checkpoint_dir(args))
     out_dir.mkdir(parents=True, exist_ok=True)
     candidates = ([Path(metrics_path)] if metrics_path else []) + sorted(out_dir.glob("model_name_*.metrics.json")) + [out_dir / "test_metrics.json"]
     test_metrics_path = next((p for p in candidates if p.exists()), None)
@@ -52,8 +66,10 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
     eval_mode = getattr(args, "eval_mode", "generate")
     mode = getattr(args, "medqa_mode", "full")
     bfs_str = "Yes" if (mode == "2hop" and use_graph_text) else "No"
-    acc = round(test_metrics["accuracy"] * 100, 2) if "accuracy" in test_metrics else ""
-    f1 = round(test_metrics["macro_f1"] * 100, 2) if "macro_f1" in test_metrics else ""
+    acc_key = "accuracy_primary" if "accuracy_primary" in test_metrics else "accuracy"
+    f1_key = "macro_f1_primary" if "macro_f1_primary" in test_metrics else "macro_f1"
+    acc = round(test_metrics[acc_key] * 100, 2) if acc_key in test_metrics else ""
+    f1 = round(test_metrics[f1_key] * 100, 2) if f1_key in test_metrics else ""
 
     comment_obj = {}
     if not use_graph_text:
@@ -77,9 +93,10 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
     kg_csv_str = "Yes" if use_graph_text else "No"
     backbone_label = llama_model_path.get(args.llm_model_name, args.llm_model_name).split("/")[-1]
     mode_tag = mode if use_graph_text else "question-only"
-    notebook_label = f"{args.dataset} - {args.model_name} ({args.llm_model_name}, {mode_tag})"
+    run_tag = str(getattr(args, "run_name", "") or mode_tag)
+    notebook_label = f"{args.dataset} - {args.model_name} ({args.llm_model_name}, {run_tag})"
     objective = "Zero-shot Eval" if (lora_used == "No" and args.model_name == "llm") else "Training"
-    dataset_label = f"{args.dataset} - {mode_tag}"
+    dataset_label = f"{args.dataset} - {run_tag}"
 
     with (out_dir / "sheet_summary.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
@@ -131,16 +148,482 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
     (out_dir / "sheet_summary.metrics.json").write_text(json.dumps(summary_payload, indent=2), encoding="utf-8")
 
 
-def main(args):
+def _build_optimizer(model, args):
+    """Build AdamW optimizer with optional differential LR for graph/projector/gate params."""
+    lr_gnn = float(getattr(args, "lr_gnn", 0.0))
+    if lr_gnn > 0.0:
+        gnn_params = []
+        llm_params = []
+        gnn_markers = ("graph_branch", "graph_encoder", "projector", "conf_gate")
+        for name, param in model.named_parameters():
+            if not param.requires_grad:
+                continue
+            if any(marker in name for marker in gnn_markers):
+                gnn_params.append(param)
+            else:
+                llm_params.append(param)
+        param_groups = []
+        if llm_params:
+            param_groups.append({
+                "params": llm_params,
+                "lr": args.lr,
+                "base_lr": args.lr,
+                "weight_decay": args.wd,
+                "name": "llm_lora",
+            })
+        if gnn_params:
+            param_groups.append({
+                "params": gnn_params,
+                "lr": lr_gnn,
+                "base_lr": lr_gnn,
+                "weight_decay": args.wd,
+                "name": "gnn_branch",
+            })
+        return torch.optim.AdamW(param_groups, betas=(0.9, 0.95)) if param_groups else None
 
+    params = [p for _, p in model.named_parameters() if p.requires_grad]
+    return (
+        torch.optim.AdamW(
+            [{'params': params, 'lr': args.lr, 'weight_decay': args.wd}],
+            betas=(0.9, 0.95),
+        )
+        if params else None
+    )
+
+
+def _eval_medqa_umls_loader(
+    model,
+    loader,
+    force_gate_zero: bool = False,
+    force_mc_logits: bool = False,
+) -> tuple[list[dict], float, list[list[float]] | None]:
+    """Run inference over a MedQAUMLSDataset loader and return (outputs, acc, probs_raw)."""
+    prev_mode = getattr(model, "eval_mode", None)
+    model.eval()
+    eval_output = []
+    try:
+        if force_mc_logits and prev_mode is not None:
+            model.eval_mode = "mc_logits"
+        for batch in loader:
+            with torch.inference_mode():
+                if force_gate_zero:
+                    out = model.inference(batch, force_gate_zero=True)
+                else:
+                    out = model.inference(batch)
+                eval_output.append(out)
+    finally:
+        if force_mc_logits and prev_mode is not None:
+            model.eval_mode = prev_mode
+
+    flat = flatten_eval_batches(eval_output)
+    correct = 0
+    probs_list: list[list[float]] = []
+    has_all_probs = True
+    for r in flat:
+        gold = str(r["label"]).strip().upper()
+        pred = r.get("pred_logits")
+        if pred is None and r.get("probs_raw") is not None:
+            pr = r["probs_raw"]
+            pred = CHOICE_LABELS[max(range(4), key=lambda k: pr[k])]
+        if pred is None:
+            pred = str(r.get("pred", "")).strip().upper()[:1]
+        if pred == gold:
+            correct += 1
+        if r.get("probs_raw") is not None:
+            probs_list.append(r["probs_raw"])
+        else:
+            has_all_probs = False
+
+    acc = (correct / len(flat)) if flat else 0.0
+    return eval_output, acc, (probs_list if has_all_probs and flat else None)
+
+
+def _run_gnn_pretrain(args, train_dataset, dev_dataset):
+    """Stage 1: 1-min LLM-free standalone RGGraphBranch pretraining on T0+T1-masked L_graph_opt."""
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    branch = RGGraphBranch(
+        gnn_in_dim=int(getattr(args, "gnn_in_dim", 768)),
+        gnn_hidden_dim=int(getattr(args, "gnn_hidden_dim", 256)),
+        gnn_num_layers=int(getattr(args, "gnn_num_layers", 2)),
+        gnn_num_heads=int(getattr(args, "gnn_num_heads", 4)),
+        gnn_dropout=float(getattr(args, "gnn_dropout", 0.1)),
+        num_edge_kinds=2,
+    ).to(device)
+
+    bs = max(16, int(args.batch_size))
+    train_loader = DataLoader(train_dataset, batch_size=bs, shuffle=True, drop_last=False, collate_fn=collate_fn)
+    dev_loader = DataLoader(dev_dataset, batch_size=max(32, int(args.eval_batch_size)), shuffle=False, drop_last=False, collate_fn=collate_fn)
+
+    epochs = int(getattr(args, "gnn_pretrain_epochs", 15))
+    lr = float(getattr(args, "gnn_pretrain_lr", 1e-3))
+    optimizer = torch.optim.AdamW(branch.parameters(), lr=lr, weight_decay=float(args.wd))
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs))
+
+    best_score = -1.0
+    best_metrics = {}
+    history = []
+    out_dir = Path(_checkpoint_dir(args))
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for epoch in range(epochs):
+        t0 = time.time()
+        branch.train()
+        loss_sum = 0.0
+        n_batches = 0
+        for batch in train_loader:
+            optimizer.zero_grad()
+            _, aux_logits, graph_stats = branch(batch["graph"], batch_size=len(batch["id"]))
+            loss, n_valid = branch.compute_aux_loss(aux_logits, batch["label"], graph_stats)
+            if n_valid > 0:
+                loss.backward()
+                clip_grad_norm_(branch.parameters(), 1.0)
+                optimizer.step()
+                loss_sum += float(loss.item())
+                n_batches += 1
+        scheduler.step()
+
+        branch.eval()
+        t4_ok = t4_n = lnk_ok = lnk_n = 0
+        with torch.no_grad():
+            for batch in dev_loader:
+                _, aux_logits, graph_stats = branch(batch["graph"], batch_size=len(batch["id"]))
+                probs = branch.compute_aux_probs(aux_logits, graph_stats).cpu()
+                preds = [CHOICE_LABELS[i] for i in probs.argmax(dim=-1).tolist()]
+                for i, (pred, gold, tier) in enumerate(zip(preds, batch["label"], batch["tier"])):
+                    g = str(gold).strip().upper()
+                    opt_linked = graph_stats[i, 1:5, 0] > 0.5
+                    g_idx = CHOICE_LABELS.index(g) if g in CHOICE_LABELS else -1
+                    if g_idx >= 0 and bool(opt_linked[g_idx].item()):
+                        lnk_n += 1
+                        if pred == g:
+                            lnk_ok += 1
+                    if str(tier).startswith("T4"):
+                        t4_n += 1
+                        if pred == g:
+                            t4_ok += 1
+
+        t4_acc = (t4_ok / t4_n) if t4_n else 0.0
+        lnk_acc = (lnk_ok / lnk_n) if lnk_n else 0.0
+        train_loss = (loss_sum / n_batches) if n_batches else 0.0
+        row = {
+            "epoch": epoch + 1,
+            "train_loss": round(train_loss, 4),
+            "dev_t4_acc": round(t4_acc, 4),
+            "dev_linked_acc": round(lnk_acc, 4),
+            "elapsed_sec": round(time.time() - t0, 2),
+        }
+        history.append(row)
+        print(f"[GNN Pretrain] ep {epoch + 1}/{epochs} | loss={train_loss:.4f} | dev_T4={t4_acc:.4f} ({t4_ok}/{t4_n}) | dev_linked={lnk_acc:.4f}")
+
+        score = t4_acc + 0.01 * lnk_acc
+        if score > best_score:
+            best_score = score
+            best_metrics = row
+            _save_checkpoint(branch, optimizer, epoch, args, suffix="gnn_pretrain_best")
+
+    summary = {"best": best_metrics, "history": history, "config": vars(args)}
+    (out_dir / "gnn_pretrain_metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return best_metrics
+
+
+def _main_medqa_umls(args):
+    """Phase 3 RG-GRAG v2 training & evaluation flow with strict parity and diagnostics."""
+    use_sem_bridge = str(getattr(args, "use_sem_bridge", "True")).lower() == "true"
+    use_reranked_text = str(getattr(args, "use_reranked_text", "True")).lower() == "true"
+    ensure_vanilla = (args.model_name == "graph_llm")
+    ds_cls = load_dataset[args.dataset]
+
+    # Always instantiate separate dataset objects so train option_perm never leaks to val/test
+    train_dataset = ds_cls(
+        path=args.medqa_path,
+        split="train",
+        option_perm=(str(getattr(args, "option_perm", "False")).lower() == "true"),
+        use_sem_bridge=use_sem_bridge,
+        use_reranked_text=use_reranked_text,
+        ensure_non_empty_for_vanilla=ensure_vanilla,
+    )
+    dev_dataset = ds_cls(
+        path=args.medqa_path,
+        split="dev",
+        option_perm=False,
+        use_sem_bridge=use_sem_bridge,
+        use_reranked_text=use_reranked_text,
+        ensure_non_empty_for_vanilla=ensure_vanilla,
+    )
+    test_dataset = ds_cls(
+        path=args.medqa_path,
+        split="test",
+        option_perm=False,
+        use_sem_bridge=use_sem_bridge,
+        use_reranked_text=use_reranked_text,
+        ensure_non_empty_for_vanilla=ensure_vanilla,
+    )
+
+    if str(getattr(args, "stage", "joint")) == "pretrain_gnn":
+        return _run_gnn_pretrain(args, train_dataset, dev_dataset)
+
+    dev_loader = DataLoader(dev_dataset, batch_size=args.eval_batch_size, drop_last=False, pin_memory=True, shuffle=False, collate_fn=collate_fn)
+    test_loader = DataLoader(test_dataset, batch_size=args.eval_batch_size, drop_last=False, pin_memory=True, shuffle=False, collate_fn=collate_fn)
+
+    args.llm_model_path = llama_model_path[args.llm_model_name]
+    model = load_model[args.model_name](graph_type=train_dataset.graph_type, args=args, init_prompt=train_dataset.prompt)
+    if getattr(args, "init_gnn_ckpt", ""):
+        _load_gnn_init_checkpoint(model, args.init_gnn_ckpt)
+
+    optimizer = _build_optimizer(model, args)
+    trainable_params, all_param = model.print_trainable_params()
+    print(f"trainable params: {trainable_params} || all params: {all_param} || trainable%: {100 * trainable_params / max(1, all_param):.4f}")
+
+    all_trainable_params = [p for group in optimizer.param_groups for p in group["params"]] if optimizer else []
+    use_fp16_scaler = torch.cuda.is_available() and select_autocast_dtype() == torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=use_fp16_scaler) if optimizer else None
+
+    steps_per_epoch = len(DataLoader(train_dataset, batch_size=args.batch_size, drop_last=True, collate_fn=collate_fn))
+    if steps_per_epoch == 0 or len(dev_dataset) == 0 or len(test_dataset) == 0:
+        raise ValueError("Training requires non-empty train/dev/test loaders; lower batch_size if needed.")
+    if args.grad_steps < 1:
+        raise ValueError("grad_steps must be positive.")
+
+    eval_every = int(getattr(args, "eval_every_steps", 0))
+    if eval_every < 0:
+        eval_every = max(args.grad_steps, (steps_per_epoch // 2 // args.grad_steps) * args.grad_steps)
+
+    best_dev_acc = -1.0
+    best_epoch = 0
+    start_epoch = 0
+    resume_step = 0
+    resume_epoch_loss = 0.0
+    resume_accum_loss = 0.0
+    epoch_elapsed_sec = 0.0
+    epoch_history = []
+    training_done = (optimizer is None)
+
+    if str(getattr(args, "resume", "False")).lower() == "true" and optimizer is not None:
+        resume_state = _load_last_checkpoint(model, optimizer, args)
+        if resume_state is not None:
+            start_epoch = resume_state["epoch"]
+            resume_step = resume_state["step"]
+            best_dev_acc = resume_state.get("best_dev_acc", -1.0)
+            best_epoch = resume_state["best_epoch"]
+            resume_epoch_loss = resume_state["epoch_loss"]
+            resume_accum_loss = resume_state["accum_loss"]
+            epoch_elapsed_sec = resume_state.get("epoch_elapsed_sec", 0.0)
+            epoch_history = resume_state.get("epoch_history", [])
+            training_done = resume_state["training_done"]
+
+    num_training_steps = args.num_epochs * steps_per_epoch
+    progress_bar = tqdm(range(num_training_steps), initial=min(num_training_steps, start_epoch * steps_per_epoch + resume_step), mininterval=30.0)
+    save_every_steps = int(getattr(args, "save_every_steps", 0))
+    clip_max = float(getattr(args, "clip_grad_norm", 1.0))
+
+    if not training_done:
+        for epoch in range(start_epoch, args.num_epochs):
+            epoch_wall_start = time.time()
+            epoch_gen = torch.Generator().manual_seed(args.seed + epoch)
+            epoch_train_loader = DataLoader(
+                train_dataset,
+                batch_size=args.batch_size,
+                drop_last=True,
+                pin_memory=True,
+                shuffle=True,
+                generator=epoch_gen,
+                collate_fn=collate_fn,
+            )
+
+            model.train()
+            optimizer.zero_grad()
+            if epoch == start_epoch and resume_step > 0:
+                epoch_loss, accum_loss = resume_epoch_loss, resume_accum_loss
+            else:
+                epoch_loss, accum_loss = 0.0, 0.0
+
+            last_dev_acc = -1.0
+            for step, batch in enumerate(epoch_train_loader):
+                if epoch == start_epoch and step < resume_step:
+                    continue
+
+                loss = model(batch)
+                window_size = min(args.grad_steps, steps_per_epoch - (step // args.grad_steps) * args.grad_steps)
+                scaled_loss = loss / window_size
+                scaler.scale(scaled_loss).backward()
+                epoch_loss += float(loss.item())
+                accum_loss += float(loss.item())
+
+                update_step = (step + 1) % args.grad_steps == 0 or (step + 1) == steps_per_epoch
+                if update_step:
+                    scaler.unscale_(optimizer)
+                    clip_grad_norm_(all_trainable_params, clip_max)
+                    lrs = adjust_all_learning_rates(optimizer, args.lr, step / steps_per_epoch + epoch, args)
+                    scaler.step(optimizer)
+                    scaler.update()
+                    optimizer.zero_grad()
+                    log_dict = {"Lr": lrs[0], "Accum Loss": accum_loss / window_size}
+                    if len(lrs) > 1:
+                        log_dict["Lr_gnn"] = lrs[1]
+                    wandb.log(log_dict)
+                    accum_loss = 0.0
+
+                progress_bar.update(1)
+
+                should_mid_eval = (
+                    eval_every > 0 and update_step and (step + 1) % eval_every == 0 and (step + 1) < steps_per_epoch
+                )
+                if should_mid_eval:
+                    _, dev_acc, _ = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
+                    last_dev_acc = dev_acc
+                    print(f"[Mid-Eval] ep={epoch} step={step + 1}/{steps_per_epoch} | dev_acc={dev_acc:.4f} (best={best_dev_acc:.4f})")
+                    wandb.log({"Dev Acc": dev_acc})
+                    if dev_acc > best_dev_acc:
+                        best_dev_acc = dev_acc
+                        best_epoch = epoch
+                        _save_checkpoint(model, optimizer, epoch, args, is_best=True)
+                    model.train()
+
+                if (
+                    save_every_steps > 0 and update_step
+                    and (step + 1) % save_every_steps == 0 and (step + 1) < steps_per_epoch
+                ):
+                    _save_last_checkpoint(
+                        model, optimizer, epoch=epoch, step=step + 1,
+                        best_val_loss=1.0 - max(0.0, best_dev_acc),
+                        best_dev_acc=best_dev_acc,
+                        best_epoch=best_epoch,
+                        epoch_loss=epoch_loss, accum_loss=accum_loss,
+                        training_done=False, args=args,
+                        epoch_elapsed_sec=epoch_elapsed_sec + (time.time() - epoch_wall_start),
+                        epoch_history=epoch_history,
+                    )
+
+            resume_step = 0
+            _, dev_acc, _ = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
+            last_dev_acc = dev_acc
+            wandb.log({"Train Loss (Epoch Mean)": epoch_loss / steps_per_epoch, "Dev Acc": dev_acc})
+            if dev_acc > best_dev_acc:
+                best_dev_acc = dev_acc
+                best_epoch = epoch
+                _save_checkpoint(model, optimizer, epoch, args, is_best=True)
+
+            total_epoch_sec = epoch_elapsed_sec + (time.time() - epoch_wall_start)
+            epoch_elapsed_sec = 0.0
+            epoch_history.append({
+                "epoch": epoch + 1,
+                "running_time": _format_hms(total_epoch_sec),
+                "train_loss": round(epoch_loss / steps_per_epoch, 4),
+                "val_loss": round(1.0 - last_dev_acc, 4),
+                "dev_acc": round(last_dev_acc, 4),
+            })
+            _write_sheet_summary(args, epoch_history, best_epoch=best_epoch)
+            print(f"Epoch {epoch} | Train Loss {epoch_loss / steps_per_epoch:.4f} | Dev Acc {dev_acc:.4f} | Best Dev Acc {best_dev_acc:.4f} (ep {best_epoch})")
+
+            early_stop = (epoch - best_epoch >= args.patience)
+            next_epoch = epoch + 1
+            done_now = early_stop or (next_epoch >= args.num_epochs)
+            _save_last_checkpoint(
+                model, optimizer, epoch=next_epoch, step=0,
+                best_val_loss=1.0 - max(0.0, best_dev_acc),
+                best_dev_acc=best_dev_acc,
+                best_epoch=best_epoch,
+                epoch_loss=0.0, accum_loss=0.0,
+                training_done=done_now, args=args,
+                epoch_elapsed_sec=0.0, epoch_history=epoch_history,
+            )
+            if early_stop:
+                print(f"Early stop at epoch {epoch}")
+                break
+
+    has_trainable = optimizer is not None
+    del optimizer, scaler
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+
+    if has_trainable:
+        model = _reload_best_model(model, args)
+    model.eval()
+
+    # Tune post-hoc aux GNN logit fusion alpha on dev (0 GPU-h overhead)
+    fusion_alpha = 0.0
+    if args.model_name == "rg_graph_llm":
+        dev_out, _, dev_probs_llm = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
+        dev_flat = flatten_eval_batches(dev_out)
+        if dev_probs_llm is not None and all(r.get("probs_gnn") is not None for r in dev_flat):
+            fusion_alpha = tune_aux_fusion_alpha(
+                dev_probs_llm,
+                [r["probs_gnn"] for r in dev_flat],
+                [r["label"] for r in dev_flat],
+                tiers=[r.get("tier", "unknown") for r in dev_flat],
+            )
+            print(f"Tuned dev aux_pred fusion_alpha = {fusion_alpha:.2f}")
+
+    # Standard test evaluation (shift c = 0)
+    eval_output, _, probs_c0 = _eval_medqa_umls_loader(model, test_loader)
+
+    # Optional 4x cyclic permutation calibration (reuses c = 0)
+    cyclic_probs = None
+    if str(getattr(args, "eval_cyclic", "False")).lower() == "true" and probs_c0 is not None:
+        shift_probs = [probs_c0]
+        for c in (1, 2, 3):
+            cyc_ds = ds_cls(
+                path=args.medqa_path,
+                split="test",
+                option_perm=False,
+                cyclic_shift=c,
+                use_sem_bridge=use_sem_bridge,
+                use_reranked_text=use_reranked_text,
+                ensure_non_empty_for_vanilla=ensure_vanilla,
+            )
+            cyc_loader = DataLoader(cyc_ds, batch_size=args.eval_batch_size, drop_last=False, pin_memory=True, shuffle=False, collate_fn=collate_fn)
+            _, _, probs_c = _eval_medqa_umls_loader(model, cyc_loader, force_mc_logits=True)
+            shift_probs.append(probs_c)
+        cyclic_probs, _ = cyclic_calibrate_probs(shift_probs)
+
+    out_dir = Path(_checkpoint_dir(args))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = str(
+        out_dir / (
+            f"model_name_{args.model_name}_llm_model_name_{args.llm_model_name}_"
+            f"llm_frozen_{args.llm_frozen}_max_txt_len_{args.max_txt_len}_"
+            f"max_new_tokens_{args.max_new_tokens}_gnn_model_name_{args.gnn_model_name}_"
+            f"patience_{args.patience}_num_epochs_{args.num_epochs}_seed{args.seed}.csv"
+        )
+    )
+    acc = get_accuracy_medqa_umls(eval_output, path, cyclic_probs=cyclic_probs, fusion_alpha=fusion_alpha)
+    print(f"Test Acc (primary): {acc:.4f}")
+    wandb.log({"Test Acc": acc})
+    _write_sheet_summary(args, epoch_history, best_epoch=(best_epoch if has_trainable else None), metrics_path=Path(path).with_suffix(".metrics.json"))
+
+    # Causal Diagnostics (Diag 4s)
+    if str(getattr(args, "diag_shuffle", "False")).lower() == "true":
+        shuf_ds = ds_cls(
+            path=args.medqa_path,
+            split="test",
+            option_perm=False,
+            use_sem_bridge=use_sem_bridge,
+            use_reranked_text=use_reranked_text,
+            ensure_non_empty_for_vanilla=ensure_vanilla,
+            shuffle_graphs_seed=args.seed + 999,
+        )
+        shuf_loader = DataLoader(shuf_ds, batch_size=args.eval_batch_size, drop_last=False, pin_memory=True, shuffle=False, collate_fn=collate_fn)
+        shuf_out, _, _ = _eval_medqa_umls_loader(model, shuf_loader)
+        get_accuracy_medqa_umls(shuf_out, str(out_dir / "diag_graph_shuffle.csv"))
+
+    if str(getattr(args, "diag_gate_zero", "False")).lower() == "true" and args.model_name == "rg_graph_llm":
+        gz_out, _, _ = _eval_medqa_umls_loader(model, test_loader, force_gate_zero=True)
+        get_accuracy_medqa_umls(gz_out, str(out_dir / "diag_gate_zero.csv"))
+
+
+def main(args):
     # Step 1: Set up wandb
     wandb_mode = getattr(args, "wandb_mode", "online")
     os.environ["WANDB_MODE"] = wandb_mode
     seed = args.seed
-    wandb.init(project=f"{args.project}",
-               name=f"{args.dataset}_{args.model_name}_seed{seed}",
-               config=args,
-               mode=wandb_mode)
+    wandb.init(
+        project=f"{args.project}",
+        name=getattr(args, "run_name", "") or f"{args.dataset}_{args.model_name}_seed{seed}",
+        config=args,
+        mode=wandb_mode,
+    )
 
     seed_everything(seed=args.seed)
     if getattr(args, "tf32", "False") == "True":
@@ -149,6 +632,9 @@ def main(args):
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
     print(args)
+
+    if args.dataset == "medqa_umls":
+        return _main_medqa_umls(args)
 
     dataset_kwargs = {"mode": args.medqa_mode, "path": args.medqa_path} if args.dataset == "medqa_usmle" else {}
     dataset = load_dataset[args.dataset](**dataset_kwargs)
@@ -171,8 +657,8 @@ def main(args):
     params = [p for _, p in model.named_parameters() if p.requires_grad]
     optimizer = (
         torch.optim.AdamW(
-            [{'params': params, 'lr': args.lr, 'weight_decay': args.wd}, ],
-            betas=(0.9, 0.95)
+            [{'params': params, 'lr': args.lr, 'weight_decay': args.wd}],
+            betas=(0.9, 0.95),
         )
         if params else None
     )
@@ -367,9 +853,7 @@ def main(args):
 
 
 if __name__ == "__main__":
-
     args = parse_args_llama()
-
     main(args)
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
