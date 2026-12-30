@@ -556,10 +556,12 @@ class Phase3RGGRAGTests(unittest.TestCase):
             self.assertIn('"--grad_steps", str(GRAD_STEPS)', joined)
             self.assertIn("BATCH_SIZE = 1", joined)
             self.assertIn("GRAD_STEPS = 16", joined)
+            self.assertIn('"--gnn_pretrain_epochs", "50"', joined)
             self.assertIn('RUN_OWNER = "myan"', joined)
             self.assertIn("full_umls_phase2", joined)
             self.assertIn("medqa-umls2026ab_v1-grag_medcpt_{TAU_TAG}_all-splits", joined)
             if "kaggle" in nb_name:
+                self.assertIn("FORCE_PRETRAIN = True", joined)
                 self.assertIn("connect_drive", joined)
                 self.assertIn("DriveFolder", joined)
                 self.assertIn("legacy_aliases", joined)
