@@ -562,9 +562,11 @@ class Phase3RGGRAGTests(unittest.TestCase):
             self.assertIn("medqa-umls2026ab_v1-grag_medcpt_{TAU_TAG}_all-splits", joined)
             if "kaggle" in nb_name:
                 self.assertIn("FORCE_PRETRAIN = False", joined)
+                self.assertIn("SYNC_COPIED_PREV_TO_DRIVE = False", joined)
                 self.assertIn("_run_dir_score", joined)
+                self.assertIn("sync_from_drive_if_newer", joined)
                 self.assertIn('GPU0_QUEUE = ["run4_rg_grag"]', joined)
-                self.assertIn('GPU1_QUEUE = ["run2_text", "run3_vanilla_grag"]', joined)
+                self.assertIn('GPU1_QUEUE = ["run3_vanilla_grag"]', joined)
                 self.assertIn("connect_drive", joined)
                 self.assertIn("DriveFolder", joined)
                 self.assertIn("legacy_aliases", joined)
