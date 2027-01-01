@@ -86,5 +86,11 @@ def parse_args_llama():
     parser.add_argument("--diag_shuffle", choices=["True", "False"], default="False")
     parser.add_argument("--diag_gate_zero", choices=["True", "False"], default="False")
 
+    # Phase 3B (RG-GRAG v3) backward-compatible options
+    parser.add_argument("--gate_bias_init", type=float, default=-3.0)
+    parser.add_argument("--gate_mask_unlinked", choices=["True", "False"], default="False")
+    parser.add_argument("--lr_gate", type=float, default=0.0)
+    parser.add_argument("--fusion_mode", choices=["uniform", "pcc"], default="uniform")
+
     args = parser.parse_args()
     return args

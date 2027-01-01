@@ -34,6 +34,7 @@ from src.utils.evaluate import (
     flatten_eval_batches,
     get_accuracy_medqa_umls,
     tune_aux_fusion_alpha,
+    tune_aux_fusion_params,
 )
 from src.utils.lr_schedule import adjust_all_learning_rates, adjust_learning_rate
 from src.utils.seed import seed_everything
@@ -151,14 +152,18 @@ def _write_sheet_summary(args, epoch_history, best_epoch=None, metrics_path=None
 def _build_optimizer(model, args):
     """Build AdamW optimizer with optional differential LR for graph/projector/gate params."""
     lr_gnn = float(getattr(args, "lr_gnn", 0.0))
-    if lr_gnn > 0.0:
+    lr_gate = float(getattr(args, "lr_gate", 0.0))
+    if lr_gnn > 0.0 or lr_gate > 0.0:
         gnn_params = []
+        gate_params = []
         llm_params = []
         gnn_markers = ("graph_branch", "graph_encoder", "projector", "conf_gate")
         for name, param in model.named_parameters():
             if not param.requires_grad:
                 continue
-            if any(marker in name for marker in gnn_markers):
+            if lr_gate > 0.0 and "conf_gate" in name:
+                gate_params.append(param)
+            elif any(marker in name for marker in gnn_markers):
                 gnn_params.append(param)
             else:
                 llm_params.append(param)
@@ -172,12 +177,21 @@ def _build_optimizer(model, args):
                 "name": "llm_lora",
             })
         if gnn_params:
+            eff_lr_gnn = lr_gnn if lr_gnn > 0.0 else args.lr
             param_groups.append({
                 "params": gnn_params,
-                "lr": lr_gnn,
-                "base_lr": lr_gnn,
+                "lr": eff_lr_gnn,
+                "base_lr": eff_lr_gnn,
                 "weight_decay": args.wd,
                 "name": "gnn_branch",
+            })
+        if gate_params:
+            param_groups.append({
+                "params": gate_params,
+                "lr": lr_gate,
+                "base_lr": lr_gate,
+                "weight_decay": 0.0,
+                "name": "conf_gate",
             })
         return torch.optim.AdamW(param_groups, betas=(0.9, 0.95)) if param_groups else None
 
@@ -469,9 +483,17 @@ def _main_medqa_umls(args):
                     eval_every > 0 and update_step and (step + 1) % eval_every == 0 and (step + 1) < steps_per_epoch
                 )
                 if should_mid_eval:
-                    _, dev_acc, _ = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
+                    dev_out, dev_acc, _ = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
                     last_dev_acc = dev_acc
-                    print(f"[Mid-Eval] ep={epoch} step={step + 1}/{steps_per_epoch} | dev_acc={dev_acc:.4f} (best={best_dev_acc:.4f})")
+                    gate_str = ""
+                    if args.model_name == "rg_graph_llm":
+                        g_vals = [g for r in flatten_eval_batches(dev_out) if r.get("gate_means") for g in r["gate_means"]]
+                        if g_vals:
+                            g_all = sum(g_vals) / len(g_vals)
+                            g_pos = [g for g in g_vals if g > 0.0]
+                            g_nz = (sum(g_pos) / len(g_pos)) if g_pos else 0.0
+                            gate_str = f" | gate_mean={g_all:.4f} (linked={g_nz:.4f})"
+                    print(f"[Mid-Eval] ep={epoch} step={step + 1}/{steps_per_epoch} | dev_acc={dev_acc:.4f} (best={best_dev_acc:.4f}){gate_str}")
                     wandb.log({"Dev Acc": dev_acc})
                     if dev_acc > best_dev_acc:
                         best_dev_acc = dev_acc
@@ -495,8 +517,16 @@ def _main_medqa_umls(args):
                     )
 
             resume_step = 0
-            _, dev_acc, _ = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
+            dev_out, dev_acc, _ = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
             last_dev_acc = dev_acc
+            gate_str = ""
+            if args.model_name == "rg_graph_llm":
+                g_vals = [g for r in flatten_eval_batches(dev_out) if r.get("gate_means") for g in r["gate_means"]]
+                if g_vals:
+                    g_all = sum(g_vals) / len(g_vals)
+                    g_pos = [g for g in g_vals if g > 0.0]
+                    g_nz = (sum(g_pos) / len(g_pos)) if g_pos else 0.0
+                    gate_str = f" | gate_mean={g_all:.4f} (linked={g_nz:.4f})"
             wandb.log({"Train Loss (Epoch Mean)": epoch_loss / steps_per_epoch, "Dev Acc": dev_acc})
             if dev_acc > best_dev_acc:
                 best_dev_acc = dev_acc
@@ -513,7 +543,7 @@ def _main_medqa_umls(args):
                 "dev_acc": round(last_dev_acc, 4),
             })
             _write_sheet_summary(args, epoch_history, best_epoch=best_epoch)
-            print(f"Epoch {epoch} | Train Loss {epoch_loss / steps_per_epoch:.4f} | Dev Acc {dev_acc:.4f} | Best Dev Acc {best_dev_acc:.4f} (ep {best_epoch})")
+            print(f"Epoch {epoch} | Train Loss {epoch_loss / steps_per_epoch:.4f} | Dev Acc {dev_acc:.4f} | Best Dev Acc {best_dev_acc:.4f} (ep {best_epoch}){gate_str}")
 
             early_stop = (epoch - best_epoch >= args.patience)
             next_epoch = epoch + 1
@@ -542,19 +572,22 @@ def _main_medqa_umls(args):
         model = _reload_best_model(model, args)
     model.eval()
 
-    # Tune post-hoc aux GNN logit fusion alpha on dev (0 GPU-h overhead)
+    # Tune post-hoc aux GNN logit fusion params on dev (0 GPU-h overhead)
+    fusion_mode = str(getattr(args, "fusion_mode", "uniform"))
     fusion_alpha = 0.0
+    fusion_gamma = 0.0
     if args.model_name == "rg_graph_llm":
         dev_out, _, dev_probs_llm = _eval_medqa_umls_loader(model, dev_loader, force_mc_logits=True)
         dev_flat = flatten_eval_batches(dev_out)
         if dev_probs_llm is not None and all(r.get("probs_gnn") is not None for r in dev_flat):
-            fusion_alpha = tune_aux_fusion_alpha(
+            fusion_alpha, fusion_gamma = tune_aux_fusion_params(
                 dev_probs_llm,
                 [r["probs_gnn"] for r in dev_flat],
                 [r["label"] for r in dev_flat],
                 tiers=[r.get("tier", "unknown") for r in dev_flat],
+                fusion_mode=fusion_mode,
             )
-            print(f"Tuned dev aux_pred fusion_alpha = {fusion_alpha:.2f}")
+            print(f"Tuned dev aux_pred fusion ({fusion_mode}): alpha={fusion_alpha:.2f}, gamma={fusion_gamma:.2f}")
 
     # Standard test evaluation (shift c = 0)
     eval_output, _, probs_c0 = _eval_medqa_umls_loader(model, test_loader)
@@ -588,7 +621,14 @@ def _main_medqa_umls(args):
             f"patience_{args.patience}_num_epochs_{args.num_epochs}_seed{args.seed}.csv"
         )
     )
-    acc = get_accuracy_medqa_umls(eval_output, path, cyclic_probs=cyclic_probs, fusion_alpha=fusion_alpha)
+    acc = get_accuracy_medqa_umls(
+        eval_output,
+        path,
+        cyclic_probs=cyclic_probs,
+        fusion_alpha=fusion_alpha,
+        fusion_gamma=fusion_gamma,
+        fusion_mode=fusion_mode,
+    )
     print(f"Test Acc (primary): {acc:.4f}")
     wandb.log({"Test Acc": acc})
     _write_sheet_summary(args, epoch_history, best_epoch=(best_epoch if has_trainable else None), metrics_path=Path(path).with_suffix(".metrics.json"))

@@ -46,6 +46,7 @@ from src.utils.evaluate import (
     get_accuracy_medqa_umls,
     stratified_tier_metrics,
     tune_aux_fusion_alpha,
+    tune_aux_fusion_params,
 )
 from src.utils.lr_schedule import adjust_all_learning_rates, adjust_learning_rate
 
@@ -659,6 +660,121 @@ class Phase3RGGRAGTests(unittest.TestCase):
             self.assertIn("by_orig_tier_cyclic", metrics)
             self.assertIn("T1", metrics["by_orig_tier_cyclic"])
             self.assertIn("gate_means_by_tier", metrics)
+
+    def test_10_rg_grag_v3_gate_pcc_fusion_and_lr_gate(self):
+        # 1. Gate bias init -1.0 + exact 0.0 masking on unlinked slots
+        args = SimpleNamespace(
+            max_txt_len=128,
+            max_new_tokens=3,
+            use_graph_text="True",
+            eval_mode="dual",
+            question_first="True",
+            use_conf_gate="True",
+            gate_bias_init=-1.0,
+            gate_mask_unlinked="True",
+            aux_loss_weight=0.3,
+            choice_loss_weight=0.8,
+            label_smoothing=0.05,
+            gnn_in_dim=16,
+            gnn_hidden_dim=16,
+            gnn_num_layers=2,
+            gnn_num_heads=2,
+            gnn_dropout=0.0,
+            llm_model_name="llama3_8b_instruct",
+            lr=5e-5,
+            lr_gnn=2e-4,
+            lr_gate=1e-3,
+            wd=0.05,
+        )
+        tok = _TinyTokenizer()
+        lm = _TinyCausalLM(vocab_size=512, hidden_size=32)
+        model = RGGraphLLM(args, llm_model=lm, tokenizer=tok)
+
+        s_t0 = _make_sample(0, "A", n_nodes=0, n_edges=0, linked_opts=[], tier="T0", dim=16)
+        s_t1 = _make_sample(1, "B", n_nodes=3, n_edges=2, linked_opts=[0, 2], tier="T1", dim=16)
+        ds = MedQAUMLSDataset(records=[s_t0, s_t1], split="test")
+        batch = collate_fn([ds[0], ds[1]])
+        soft_tokens, _, _, gates = model.encode_soft_tokens(batch)
+        # T0: all 5 slots unlinked => exact zero gate and exact zero soft tokens
+        self.assertTrue(torch.all(gates[0] == 0.0))
+        self.assertTrue(torch.all(soft_tokens[0] == 0.0))
+        # T1: Q (0), opt_A (1), opt_C (3) linked => sigmoid(-1.0) ≈ 0.2689; opt_B (2), opt_D (4) => 0.0
+        self.assertAlmostEqual(float(gates[1, 0, 0].item()), torch.sigmoid(torch.tensor(-1.0)).item(), places=4)
+        self.assertAlmostEqual(float(gates[1, 1, 0].item()), torch.sigmoid(torch.tensor(-1.0)).item(), places=4)
+        self.assertEqual(float(gates[1, 2, 0].item()), 0.0)
+        self.assertAlmostEqual(float(gates[1, 3, 0].item()), torch.sigmoid(torch.tensor(-1.0)).item(), places=4)
+        self.assertEqual(float(gates[1, 4, 0].item()), 0.0)
+
+        # 2. Dedicated lr_gate param group in _build_optimizer (wd=0.0)
+        with patch.dict(sys.modules, {"wandb": SimpleNamespace()}):
+            if "train" in sys.modules:
+                del sys.modules["train"]
+            import train as train_mod
+
+        opt = train_mod._build_optimizer(model, args)
+        group_map = {g["name"]: g for g in opt.param_groups}
+        self.assertEqual(set(group_map.keys()), {"llm_lora", "gnn_branch", "conf_gate"})
+        self.assertAlmostEqual(group_map["llm_lora"]["lr"], 5e-5)
+        self.assertAlmostEqual(group_map["gnn_branch"]["lr"], 2e-4)
+        self.assertAlmostEqual(group_map["conf_gate"]["lr"], 1e-3)
+        self.assertEqual(group_map["conf_gate"]["weight_decay"], 0.0)
+
+        # 3. Partial-Coverage Conditioned (PCC) fusion preserves unlinked options & T0/1-linked items
+        p_llm = [
+            [0.35, 0.30, 0.20, 0.15],  # partial T1 (opt B unlinked)
+            [0.25, 0.45, 0.20, 0.10],  # T0 (uniform GNN)
+            [0.50, 0.20, 0.20, 0.10],  # 1-linked only
+            [0.40, 0.45, 0.10, 0.05],  # high-conf GNN favoring A
+            [0.40, 0.45, 0.10, 0.05],  # low-conf GNN slightly favoring A
+        ]
+        p_gnn = [
+            [0.80, 0.00, 0.10, 0.10],
+            [0.25, 0.25, 0.25, 0.25],
+            [1.00, 0.00, 0.00, 0.00],
+            [0.95, 0.02, 0.02, 0.01],
+            [0.28, 0.24, 0.24, 0.24],
+        ]
+        fused, preds = apply_aux_fusion(p_llm, p_gnn, alpha=0.4, fusion_mode="pcc", gamma=1.0)
+        self.assertAlmostEqual(fused[0][1], p_llm[0][1], places=7)  # exact unlinked preservation
+        self.assertAlmostEqual(sum(fused[0]), 1.0, places=6)
+        self.assertEqual(fused[1], p_llm[1])  # T0 uniform untouched
+        self.assertEqual(fused[2], p_llm[2])  # 1-linked untouched
+        self.assertGreater(fused[3][0], fused[4][0])  # higher confidence => stronger GNN shift
+        self.assertEqual(preds[3], "A")
+
+        # 4. tune_aux_fusion_params returns valid (alpha, gamma) improving synthetic dev acc
+        alpha_pcc, gamma_pcc = tune_aux_fusion_params(
+            [[0.42, 0.48, 0.05, 0.05], [0.44, 0.46, 0.05, 0.05]],
+            [[0.92, 0.04, 0.02, 0.02], [0.85, 0.05, 0.05, 0.05]],
+            ["A", "A"],
+            fusion_mode="pcc",
+        )
+        self.assertGreater(alpha_pcc, 0.0)
+        self.assertIn(gamma_pcc, (0.0, 0.5, 1.0, 2.0))
+
+        # 5. Verify generated Phase 3B Kaggle v3 notebook parses cleanly & uses all v3 flags
+        v3_path = Path(__file__).resolve().parents[1] / "notebook" / "phase3b_rg_grag_v3_kaggle.ipynb"
+        self.assertTrue(v3_path.is_file(), f"Missing {v3_path}")
+        nb = json.loads(v3_path.read_text(encoding="utf-8"))
+        self.assertEqual(nb["nbformat"], 4)
+        code_src = []
+        for i, cell in enumerate(nb["cells"]):
+            if cell["cell_type"] == "code":
+                src = "".join(cell["source"])
+                ast.parse(src, filename=f"phase3b_rg_grag_v3_kaggle_cell_{i}")
+                code_src.append(src)
+        joined = "\n".join(code_src)
+        for token in (
+            "--gate_bias_init",
+            "--gate_mask_unlinked",
+            "--lr_gate",
+            "--fusion_mode",
+            "ncbi/MedCPT-Cross-Encoder",
+            "rg_grag_cache_ce",
+            'GPU0_QUEUE = ["run4_rg_grag_v3"]',
+            'GPU1_QUEUE = ["run2_text_ce"]',
+        ):
+            self.assertIn(token, joined)
 
 
 if __name__ == "__main__":

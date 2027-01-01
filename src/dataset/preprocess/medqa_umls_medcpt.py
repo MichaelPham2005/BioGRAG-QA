@@ -529,6 +529,7 @@ def _score_facts_cross_encoder(
         return []
     scores: list[float] = []
     model.eval()
+    use_fp16 = str(device).startswith("cuda")
     with torch.inference_mode():
         for start in tqdm(range(0, len(pairs), batch_size), desc="MedCPT Cross-Encoder"):
             chunk = pairs[start : start + batch_size]
@@ -539,7 +540,11 @@ def _score_facts_cross_encoder(
                 max_length=max_length,
                 return_tensors="pt",
             ).to(device)
-            logits = model(**enc).logits.squeeze(-1).float().cpu().tolist()
+            if use_fp16:
+                with torch.amp.autocast("cuda", dtype=torch.float16):
+                    logits = model(**enc).logits.squeeze(-1).float().cpu().tolist()
+            else:
+                logits = model(**enc).logits.squeeze(-1).float().cpu().tolist()
             if isinstance(logits, float):
                 logits = [logits]
             scores.extend(logits)
@@ -690,14 +695,28 @@ def main():
         for split in ("train", "dev", "test"):
             pairs = []
             spans = []
+            skip_flags = []
             for entry in enriched_meta[split]:
+                facts = entry["facts"]
+                if len(facts) <= args.top_k_facts:
+                    spans.append((0, 0))
+                    skip_flags.append(len(facts))
+                    continue
                 start = len(pairs)
                 stem = str(entry["rec"]["stem"])
-                for f in entry["facts"]:
+                for f in facts:
                     pairs.append((stem, f))
                 spans.append((start, len(pairs)))
+                skip_flags.append(-1)
+            print(f"Cross-Encoder {split}: scoring {len(pairs):,} pairs (skipped items with <= {args.top_k_facts} facts)")
             flat = _score_facts_cross_encoder(c_mod, c_tok, pairs, args.device, args.batch_size)
-            cross_scores_by_split[split] = [flat[s:e] for s, e in spans]
+            split_scores = []
+            for (s, e), n_skip in zip(spans, skip_flags):
+                if n_skip >= 0:
+                    split_scores.append([1.0] * n_skip)
+                else:
+                    split_scores.append(flat[s:e])
+            cross_scores_by_split[split] = split_scores
         del c_mod, c_tok
         if torch.cuda.is_available():
             torch.cuda.empty_cache()

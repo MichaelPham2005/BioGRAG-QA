@@ -268,16 +268,42 @@ def apply_aux_fusion(
     probs_gnn: list[list[float]],
     alpha: float,
     tiers: list[str] | None = None,
+    fusion_mode: str = "uniform",
+    gamma: float = 0.0,
 ) -> tuple[list[list[float]], list[str]]:
-    """Fuse LLM and GNN probability distributions (skipping T0 when tiers are provided)."""
+    """Fuse LLM and GNN probability distributions.
+
+    - ``uniform`` (v2): skips ``tiers[i] == "T0"``, blends all 4 options with flat ``alpha``.
+    - ``pcc`` (v3, 100% label-free): Partial-Coverage Conditioned Entropy-Weighted Fusion.
+      Only blends linked options (``p_gnn > 1e-6``) when at least 2 options are linked and
+      non-uniform, preserving LLM probability mass on unlinked options exactly (zero T1 harm).
+    """
     fused_probs: list[list[float]] = []
     fused_preds: list[str] = []
     for i, (pl, pg) in enumerate(zip(probs_llm, probs_gnn)):
-        if tiers is not None and tiers[i] == "T0":
-            w = 0.0
+        if fusion_mode == "pcc":
+            linked = [k for k in range(4) if float(pg[k]) > 1e-6]
+            if (
+                len(linked) < 2
+                or (max(float(pg[k]) for k in linked) - min(float(pg[k]) for k in linked)) < 1e-6
+            ):
+                p = [float(pl[k]) for k in range(4)]
+            else:
+                s_sum = sum(float(pg[k]) for k in linked)
+                ps = [float(pg[k]) / s_sum for k in linked]
+                ent = -sum(v * math.log(max(v, 1e-12)) for v in ps) / math.log(len(linked))
+                conf = max(0.0, min(1.0, 1.0 - ent))
+                w = float(alpha) * (conf ** float(gamma))
+                z_s = sum(float(pl[k]) for k in linked)
+                p = [float(pl[k]) for k in range(4)]
+                for k in linked:
+                    p[k] = (1.0 - w) * float(pl[k]) + w * z_s * (float(pg[k]) / s_sum)
         else:
-            w = float(alpha)
-        p = [(1.0 - w) * float(pl[k]) + w * float(pg[k]) for k in range(4)]
+            if tiers is not None and tiers[i] == "T0":
+                w = 0.0
+            else:
+                w = float(alpha)
+            p = [(1.0 - w) * float(pl[k]) + w * float(pg[k]) for k in range(4)]
         best_k = max(range(4), key=lambda k: p[k])
         fused_probs.append(p)
         fused_preds.append(CHOICE_LABELS[best_k])
@@ -303,6 +329,37 @@ def tune_aux_fusion_alpha(
             best_acc = acc
             best_alpha = float(alpha)
     return best_alpha
+
+
+def tune_aux_fusion_params(
+    probs_llm: list[list[float]],
+    probs_gnn: list[list[float]],
+    labels: list[str],
+    tiers: list[str] | None = None,
+    fusion_mode: str = "uniform",
+    alpha_grid: tuple[float, ...] = (0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4),
+    gamma_grid: tuple[float, ...] = (0.0, 0.5, 1.0, 2.0),
+) -> tuple[float, float]:
+    """Select optimal (alpha, gamma) fusion parameters on the dev split."""
+    if not probs_llm or not probs_gnn:
+        return 0.0, 0.0
+    if fusion_mode != "pcc":
+        return tune_aux_fusion_alpha(probs_llm, probs_gnn, labels, tiers=tiers), 0.0
+    best_alpha = 0.0
+    best_gamma = 0.0
+    best_acc = -1.0
+    # Iterating alpha ascending, gamma ascending guarantees tie-break favors smaller alpha, gamma
+    for alpha in sorted(alpha_grid):
+        for gamma in sorted(gamma_grid):
+            _, preds = apply_aux_fusion(
+                probs_llm, probs_gnn, alpha, tiers=tiers, fusion_mode="pcc", gamma=gamma,
+            )
+            acc = sum(p == str(g).strip().upper() for p, g in zip(preds, labels)) / len(labels)
+            if acc > best_acc:
+                best_acc = acc
+                best_alpha = float(alpha)
+                best_gamma = float(gamma)
+    return best_alpha, best_gamma
 
 
 def _exact_two_sided_binom_p(k: int, n: int) -> float:
@@ -398,6 +455,8 @@ def get_accuracy_medqa_umls(
     path,
     cyclic_probs: list[list[float]] | None = None,
     fusion_alpha: float = 0.0,
+    fusion_gamma: float = 0.0,
+    fusion_mode: str = "uniform",
 ):
     """Evaluate Phase 3 RG-GRAG predictions and write preds.jsonl + metrics.json."""
     flat = flatten_eval_batches(eval_output)
@@ -417,6 +476,8 @@ def get_accuracy_medqa_umls(
             [r["probs_gnn"] for r in flat],
             alpha=fusion_alpha,
             tiers=[str(r.get("tier", "unknown")) for r in flat],
+            fusion_mode=fusion_mode,
+            gamma=fusion_gamma,
         )
 
     out_rows: list[dict] = []
@@ -463,6 +524,8 @@ def get_accuracy_medqa_umls(
         "confusion": gen_stats["confusion"],
         "by_tier_gen": stratified_tier_metrics(out_rows, "pred_gen"),
         "fusion_alpha": float(fusion_alpha),
+        "fusion_gamma": float(fusion_gamma),
+        "fusion_mode": str(fusion_mode),
     }
 
     primary_acc = gen_stats["accuracy"]

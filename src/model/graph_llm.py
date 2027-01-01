@@ -424,6 +424,8 @@ class RGGraphLLM(nn.Module):
         self.aux_loss_weight = float(getattr(args, "aux_loss_weight", 0.3))
         self.choice_loss_weight = float(getattr(args, "choice_loss_weight", 0.8))
         self.label_smoothing = float(getattr(args, "label_smoothing", 0.05))
+        self.gate_bias_init = float(getattr(args, "gate_bias_init", -3.0))
+        self.gate_mask_unlinked = str(getattr(args, "gate_mask_unlinked", "False")).lower() == "true"
 
         if llm_model is not None and tokenizer is not None:
             self.model, self.tokenizer = llm_model, tokenizer
@@ -453,10 +455,10 @@ class RGGraphLLM(nn.Module):
             nn.Linear(1024, llm_hidden_dim),
         ).to(device=target_device, dtype=torch.float32)
 
-        # Post-Projector Confidence Gate initialized near 0 (sigmoid(-3.0) ≈ 0.0474)
+        # Post-Projector Confidence Gate (default bias=-3.0 for v2; -1.0 for v3)
         self.conf_gate = nn.Linear(4, 1).to(device=target_device, dtype=torch.float32)
         nn.init.zeros_(self.conf_gate.weight)
-        nn.init.constant_(self.conf_gate.bias, -3.0)
+        nn.init.constant_(self.conf_gate.bias, self.gate_bias_init)
 
         self.last_loss_components: dict[str, float] = {}
 
@@ -486,6 +488,9 @@ class RGGraphLLM(nn.Module):
             gates = torch.ones((batch_size, 5, 1), device=proj_tokens.device, dtype=proj_tokens.dtype)
         else:
             gates = torch.sigmoid(self.conf_gate(graph_stats))  # [B, 5, 1]
+            if self.gate_mask_unlinked:
+                slot_present = (graph_stats[:, :, 0:1] > 0.5).to(dtype=gates.dtype)
+                gates = gates * slot_present
 
         soft_tokens = gates * proj_tokens  # Post-projector gate: g_r == 0 => exact zero vector
         return soft_tokens, aux_logits, graph_stats, gates
